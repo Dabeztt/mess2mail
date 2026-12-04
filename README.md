@@ -4,12 +4,12 @@ Chrome Extension (Manifest V3) giúp biến toàn bộ giao diện **Facebook Me
 
 ## Tính năng nổi bật
 
-- **Giao diện Gmail 100% chuẩn Material 3**: Thanh tìm kiếm bo tròn `#eaf1fb`, nút **Soạn thư** `#c2e7ff`, danh sách thư mục (Hộp thư đến, Có gắn dấu sao, Đã tạm ẩn, Đã gửi, Thư nháp), 3 tab Chính / Quảng cáo / Mạng xã hội, thanh ứng dụng Google bên phải (Calendar, Keep, Tasks, Contacts).
+- **Giao diện Gmail 100% chuẩn Material 3 (Sáng & Tối)**: Thanh tìm kiếm bo tròn `#e9eef6`, nút **Soạn thư** `#c2e7ff`, danh sách thư mục (Hộp thư đến, Có gắn dấu sao, Đã tạm ẩn, Đã gửi, Thư nháp, Đơn hàng), 4 tab Chính / Quảng cáo / Mạng xã hội / Nội dung cập nhật, thanh ứng dụng Google bên phải (Calendar, Keep, Tasks, Contacts).
 - **Ngụy trang Tab trình duyệt & chống nháy màn hình (Anti-Flash)**:
   - Đổi tên tab thành `Hộp thư đến (N) - yourname@gmail.com - Gmail` và đổi favicon thành biểu tượng chữ M của Gmail.
   - Che ngay từ lúc trang bắt đầu tải (`document_start`) bằng màn hình chờ của Gmail — không bao giờ bị lộ logo Messenger.
 - **Nhắn tin & đồng bộ thời gian thực**:
-  - Đọc tin nhắn, chuyển hội thoại, trả lời tin nhắn, đính kèm file/ảnh, soạn tin mới đều đồng bộ trực tiếp với Messenger chạy ngầm bên dưới.
+  - Đọc tin nhắn, tìm kiếm hội thoại, chuyển hội thoại, trả lời tin nhắn, đính kèm file/ảnh và tải tin nhắn cũ đều đồng bộ trực tiếp với Messenger chạy ngầm bên dưới.
   - Tự động gộp các tin nhắn liên tiếp cùng người gửi thành từng khối email trong luồng thư Gmail.
 - **Chế độ ẩn danh tối đa (Stealth Mode)**:
   - **Ẩn ảnh đại diện**: Thay avatar Facebook bằng hình tròn chữ cái chuẩn Gmail.

@@ -1,0 +1,14 @@
+# OS junk
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Chrome extension packaging & keys
+*.crx
+*.pem
+*.zip
+
+# Editor / IDE
+.vscode/
+.idea/
+*.log
