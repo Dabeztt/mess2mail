@@ -1,0 +1,389 @@
+<!DOCTYPE html>
+<html lang="vi" class="mgm-active mgm-ready">
+<head>
+  <meta charset="UTF-8" />
+  <title>Inbox (6) - user.workspace@gmail.com - Gmail</title>
+  <link rel="stylesheet" href="src/fonts.css" />
+  <link rel="stylesheet" href="src/gmail-ui.css" />
+  <style>
+    /* Simulated underlying Messenger DOM (visible when you press Alt+G!) */
+    body { margin: 0; font-family: system-ui, sans-serif; background: #fff; }
+    .mock-messenger {
+      display: flex;
+      height: 100vh;
+      width: 100vw;
+    }
+    .mock-left {
+      width: 340px;
+      border-right: 1px solid #e4e6eb;
+      padding: 12px;
+      overflow-y: auto;
+    }
+    .mock-left h2 { margin: 4px 0 12px; color: #0084ff; }
+    .mock-chat-item {
+      display: flex;
+      flex-direction: column;
+      padding: 10px;
+      border-radius: 10px;
+      text-decoration: none;
+      color: #050505;
+      margin-bottom: 4px;
+    }
+    .mock-chat-item[aria-current="page"] { background: #ebf5ff; }
+    .mock-main {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+    }
+    .mock-main-head {
+      padding: 14px 20px;
+      border-bottom: 1px solid #e4e6eb;
+      font-weight: 700;
+    }
+    .mock-messages {
+      flex: 1;
+      padding: 16px 24px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .mock-row { display: flex; width: 100%; }
+    .mock-row.mine { justify-content: flex-end; }
+    .mock-row.center { justify-content: center; color: #65676b; font-size: 12px; }
+    .mock-bubble {
+      max-width: 62%;
+      padding: 10px 14px;
+      border-radius: 18px;
+      background: #e4e6eb;
+      color: #050505;
+    }
+    .mock-row.mine .mock-bubble {
+      background: #0084ff;
+      color: #ffffff;
+    }
+    .mock-composer {
+      display: flex;
+      gap: 8px;
+      padding: 12px 20px;
+      border-top: 1px solid #e4e6eb;
+    }
+    .mock-textbox {
+      flex: 1;
+      border: 1px solid #ccd0d5;
+      border-radius: 20px;
+      padding: 8px 14px;
+      min-height: 36px;
+    }
+  </style>
+</head>
+<body>
+  <!-- Simulated real Messenger DOM (press Alt+G to reveal!) -->
+  <div class="mock-messenger" id="mock-messenger">
+    <nav class="mock-left" aria-label="Chats">
+      <h2>Messenger (Demo)</h2>
+      <div id="mock-chat-list"></div>
+    </nav>
+    <div class="mock-main" role="main">
+      <div class="mock-main-head"><h1 id="mock-thread-title" style="font-size:16px;margin:0;">Nguyễn Minh Anh</h1></div>
+      <div class="mock-messages" role="grid" aria-label="Messages" id="mock-messages"></div>
+      <div class="mock-composer">
+        <input type="file" id="mock-file-input" />
+        <div role="textbox" contenteditable="true" class="mock-textbox" id="mock-textbox"></div>
+        <div role="button" aria-label="Send" id="mock-send-btn" style="padding:8px 16px;background:#0084ff;color:#fff;border-radius:18px;cursor:pointer;">Gửi</div>
+      </div>
+    </div>
+  </div>
+
+  <script src="src/defaults.js"></script>
+  <script src="src/icons.js"></script>
+  <script src="src/i18n.js"></script>
+  <script src="src/messenger-bridge.js"></script>
+  <script src="src/gmail-renderer.js"></script>
+  <script>
+    // Mock Messenger data to test real DOM Bridge <-> Gmail Renderer sync!
+    const MOCK_DB = {
+      "1001": {
+        name: "Nguyễn Minh Anh",
+        time: "10:42",
+        unread: true,
+        messages: [
+          { divider: "Hôm nay 10:35" },
+          { mine: false, text: "Ê trưa nay đi ăn bún đậu không mày ơi?" },
+          { mine: false, text: "Mình định rủ thêm cả team thiết kế nữa á" },
+          { mine: true, text: "Ok luôn nhé, 12h xuống sảnh nha!" },
+          { divider: "10:42" },
+          { mine: false, text: "Chốt kèo nha, gửi ảnh menu quán mới nè", img: "data:image/svg+xml," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="320" height="200"><rect width="320" height="200" fill="#e8f0fe"/><text x="160" y="105" text-anchor="middle" font-size="18" fill="#1a73e8" font-family="Arial">Menu Quan Bun Dau (Demo Image)</text></svg>') }
+        ]
+      },
+      "1002": {
+        name: "Trần Quốc Bảo",
+        time: "09:15",
+        unread: true,
+        messages: [
+          { divider: "Hôm nay 09:10" },
+          { mine: false, text: "File thiết kế bản final mình vừa đẩy lên Drive rồi đó." },
+          { mine: false, text: "Ông check lại giúp phần header xem ổn chưa nhé." }
+        ]
+      },
+      "1003": {
+        name: "Nhóm Ăn Trưa Văn Phòng",
+        time: "Hôm qua",
+        unread: false,
+        messages: [
+          { divider: "Hôm qua 11:45" },
+          { mine: false, text: "Ai đặt trà sữa thì nhắn món trước 11h50 nha!" },
+          { mine: true, text: "Cho mình 1 hồng trà sữa ít đường ít đá nha" }
+        ]
+      },
+      "1004": {
+        name: "Lê Thu Hà",
+        time: "Nov 28",
+        unread: true,
+        messages: [
+          { divider: "Nov 28 16:20" },
+          { mine: true, text: "Cuối tuần này đi Đà Lạt không?" },
+          { mine: false, text: "Đi chứ! Để tối nay mình book vé máy bay luôn." }
+        ]
+      },
+      "1005": {
+        name: "Phạm Đức Anh",
+        time: "Nov 26",
+        unread: true,
+        messages: [
+          { divider: "Nov 26 14:10" },
+          { mine: false, text: "Ông gửi giúp mình link repo frontend mới nhất với nhé." }
+        ]
+      },
+      "1006": {
+        name: "Hoàng Thảo Vy",
+        time: "Nov 26",
+        unread: true,
+        messages: [
+          { divider: "Nov 26 11:05" },
+          { mine: false, text: "Mình vừa cập nhật slide họp khách hàng chiều nay, bạn xem qua nhé." }
+        ]
+      },
+      "1007": {
+        name: "Đỗ Gia Huy",
+        time: "Nov 25",
+        unread: true,
+        messages: [
+          { divider: "Nov 25 19:30" },
+          { mine: false, text: "Tối nay đá bóng sân cũ lúc 8h nha anh em!" }
+        ]
+      },
+      "1008": {
+        name: "Vũ Lan Phương",
+        time: "Nov 24",
+        unread: false,
+        messages: [
+          { divider: "Nov 24 09:40" },
+          { mine: false, text: "Cảm ơn bạn nhiều nha, mình nhận được file rồi." }
+        ]
+      },
+      "1009": {
+        name: "Bùi Tuấn Kiệt",
+        time: "Nov 22",
+        unread: false,
+        messages: [
+          { divider: "Nov 22 15:12" },
+          { mine: false, text: "Bên QA vừa confirm fix xong bug thanh toán rồi nhé." }
+        ]
+      },
+      "1010": {
+        name: "Ngô Khánh Linh",
+        time: "Nov 20",
+        unread: false,
+        messages: [
+          { divider: "Nov 20 10:00" },
+          { mine: false, text: "Hẹn bạn sáng thứ 5 cà phê bàn kế hoạch Q1 nha." }
+        ]
+      },
+      "1011": {
+        name: "Trịnh Minh Quân",
+        time: "Nov 18",
+        unread: false,
+        messages: [
+          { divider: "Nov 18 17:45" },
+          { mine: true, text: "Đã merge PR vào nhánh staging rồi nhé." }
+        ]
+      },
+      "1012": {
+        name: "Đặng Ngọc Mai",
+        time: "Nov 15",
+        unread: false,
+        messages: [
+          { divider: "Nov 15 13:20" },
+          { mine: false, text: "Nhớ gửi hóa đơn ăn trưa hôm qua cho kế toán nhé." }
+        ]
+      },
+      "1013": {
+        name: "Team Frontend VN",
+        time: "Nov 12",
+        unread: false,
+        messages: [
+          { divider: "Nov 12 10:15" },
+          { mine: false, text: "Ai rảnh review giúp mình PR tối ưu bundle size với!" }
+        ]
+      },
+      "1014": {
+        name: "Phan Hoàng Nam",
+        time: "Nov 10",
+        unread: false,
+        messages: [
+          { divider: "Nov 10 20:05" },
+          { mine: false, text: "Cuối tuần đi câu cá ở ngoại thành không?" }
+        ]
+      },
+      "1015": {
+        name: "Lý Thanh Trúc",
+        time: "Nov 7",
+        unread: false,
+        messages: [
+          { divider: "Nov 7 08:30" },
+          { mine: false, text: "Mình vừa gửi ảnh sự kiện hôm trước vào album chung rồi nha." }
+        ]
+      },
+      "1016": {
+        name: "Cao Văn Sơn",
+        time: "Nov 5",
+        unread: false,
+        messages: [
+          { divider: "Nov 5 16:00" },
+          { mine: false, text: "Chốt lịch release vào sáng thứ 2 tuần tới nhé mọi người." }
+        ]
+      },
+      "1017": {
+        name: "Tạ Hồng Nhung",
+        time: "Nov 4",
+        unread: false,
+        messages: [
+          { divider: "Nov 4 11:22" },
+          { mine: false, text: "Ok mình đã xác nhận lịch phỏng vấn ứng viên lúc 14h." }
+        ]
+      }
+    };
+
+    let currentMockId = "1001";
+
+    function renderMockMessenger() {
+      const listEl = document.getElementById("mock-chat-list");
+      listEl.innerHTML = Object.entries(MOCK_DB).map(([id, item]) => {
+        const lastMsg = [...item.messages].reverse().find(m => m.text);
+        return `
+          <a href="/t/${id}/" class="mock-chat-item" ${id === currentMockId ? 'aria-current="page"' : ''} ${item.unread ? 'aria-label="Unread conversation"' : ''}>
+            <span dir="auto" style="font-weight:${item.unread ? 700 : 500}">${item.name}</span>
+            <span dir="auto" style="font-size:13px;color:#65676b;font-weight:${item.unread ? 700 : 400}">${lastMsg ? (lastMsg.mine ? "Bạn: " : "") + lastMsg.text : ""}</span>
+            <span dir="auto" style="font-size:12px;color:#65676b">${item.time}</span>
+          </a>
+        `;
+      }).join("");
+
+      listEl.querySelectorAll("a").forEach(a => {
+        a.addEventListener("click", (e) => {
+          e.preventDefault();
+          const m = a.getAttribute("href").match(/\/t\/(\d+)/);
+          if (m) {
+            currentMockId = m[1];
+            MOCK_DB[currentMockId].unread = false;
+            renderMockMessenger();
+          }
+        });
+      });
+
+      const active = MOCK_DB[currentMockId];
+      document.getElementById("mock-thread-title").textContent = active.name;
+      const msgEl = document.getElementById("mock-messages");
+      msgEl.innerHTML = active.messages.map(m => {
+        if (m.divider) {
+          return `<div role="row" class="mock-row center"><h4>${m.divider}</h4></div>`;
+        }
+        return `
+          <div role="row" class="mock-row ${m.mine ? "mine" : ""}">
+            ${m.mine ? '<span style="display:none">Bạn đã gửi</span>' : ""}
+            <div class="mock-bubble">
+              <div dir="auto">${m.text || ""}</div>
+              ${m.img ? `<img src="${m.img}" width="220" height="140" alt="menu" style="margin-top:6px;border-radius:8px;display:block;" />` : ""}
+            </div>
+          </div>
+        `;
+      }).join("");
+    }
+
+    function sendFromMockBox() {
+      const box = document.getElementById("mock-textbox");
+      const txt = (box.textContent || "").trim();
+      if (!txt) return;
+      MOCK_DB[currentMockId].messages.push({ mine: true, text: txt });
+      MOCK_DB[currentMockId].time = "Vừa xong";
+      box.textContent = "";
+      renderMockMessenger();
+    }
+
+    document.getElementById("mock-send-btn").addEventListener("click", sendFromMockBox);
+    document.getElementById("mock-textbox").addEventListener("keydown", (e) => {
+      if (e.key === "Enter" && !e.shiftKey) {
+        e.preventDefault();
+        sendFromMockBox();
+      }
+    });
+
+    renderMockMessenger();
+
+    // Boot Mess2Mail overlay on the mock Messenger DOM
+    let enabled = true;
+    const settings = { ...globalThis.MGM_DEFAULT_SETTINGS };
+
+    function syncDemo() {
+      if (!enabled) return;
+      const convs = window.MGM_BRIDGE.getConversations();
+      const thread = window.MGM_BRIDGE.getActiveThread(convs);
+      window.MGM_RENDERER.updateData(convs, thread);
+    }
+
+    function mountDemo() {
+      window.MGM_RENDERER.mount(settings, {
+        onOpenConversation: (id) => {
+          window.MGM_BRIDGE.openConversation(id);
+          setTimeout(syncDemo, 60);
+        },
+        onSendMessage: async (text) => {
+          const ok = await window.MGM_BRIDGE.sendMessage(text);
+          setTimeout(syncDemo, 100);
+          return ok;
+        },
+        onUploadFiles: async () => true,
+        onLoadOlder: () => {},
+        onUpdateSettings: (partial) => Object.assign(settings, partial),
+        onToggleExtension: () => {
+          enabled = !enabled;
+          if (enabled) { mountDemo(); syncDemo(); }
+          else window.MGM_RENDERER.unmount();
+        },
+        onRefresh: syncDemo
+      });
+      syncDemo();
+    }
+
+    mountDemo();
+    window.MGM_BRIDGE.startObserving(syncDemo);
+
+    // Apply official 2026 Gmail favicon in demo too
+    const fav = document.createElement("link");
+    fav.rel = "shortcut icon";
+    fav.type = "image/x-icon";
+    fav.href = window.MGM_ICONS.faviconDataUrl;
+    document.head.appendChild(fav);
+
+    window.addEventListener("keydown", (e) => {
+      if (e.altKey && e.key.toLowerCase() === "g") {
+        e.preventDefault();
+        enabled = !enabled;
+        if (enabled) { mountDemo(); syncDemo(); }
+        else window.MGM_RENDERER.unmount();
+      }
+    });
+  </script>
+</body>
+</html>

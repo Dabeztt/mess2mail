@@ -1,0 +1,40 @@
+/* Mess2Mail Early Anti-Flash Cover (document_start)
+   Prevents Messenger's blue splash screen from ever flashing before Gmail UI mounts. */
+
+html:not(.mgm-ready):not(.mgm-disabled)::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: 2147483646;
+  background-color: #ffffff;
+  background-image: url("chrome-extension://__MSG_@@extension_id__/icons/icon128.png");
+  background-repeat: no-repeat;
+  background-position: center calc(50% - 28px);
+  background-size: 96px 96px;
+}
+
+html:not(.mgm-ready):not(.mgm-disabled)::after {
+  content: "";
+  position: fixed;
+  top: calc(50% + 36px);
+  left: 50%;
+  width: 240px;
+  height: 4px;
+  transform: translateX(-50%);
+  z-index: 2147483647;
+  border-radius: 2px;
+  background: linear-gradient(90deg, #e8eaed 0%, #ea4335 35%, #ea4335 65%, #e8eaed 100%);
+  background-size: 200% 100%;
+  animation: mgm-splash-bar 1.2s ease-in-out infinite;
+}
+
+@keyframes mgm-splash-bar {
+  0% { background-position: 100% 0; }
+  100% { background-position: -100% 0; }
+}
+
+/* Keep Messenger alive underneath without showing scrollbars when Gmail UI is active */
+html.mgm-active,
+html.mgm-active body {
+  overflow: hidden !important;
+}

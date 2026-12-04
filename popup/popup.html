@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Mess2Mail</title>
+  <link rel="stylesheet" href="popup.css" />
+</head>
+<body>
+  <div class="popup-wrap">
+    <header class="popup-head">
+      <div class="brand">
+        <img src="../icons/icon48.png" width="28" height="28" alt="Gmail" style="display:block;" />
+        <div>
+          <div class="brand-title">Mess2Mail</div>
+          <div class="brand-sub">Messenger &rarr; Gmail 2026</div>
+        </div>
+      </div>
+
+      <label class="switch" title="Bật / Tắt chế độ Gmail">
+        <input type="checkbox" id="opt-enabled" />
+        <span class="slider"></span>
+      </label>
+    </header>
+
+    <div class="status-pill" id="status-pill">Đang bật chế độ Gmail (Alt+G để đổi nhanh)</div>
+
+    <section class="options">
+      <div class="field">
+        <label for="opt-theme">Chế độ màu Gmail</label>
+        <select id="opt-theme">
+          <option value="light">Sáng (Mặc định)</option>
+          <option value="dark">Tối (Dark Mode)</option>
+        </select>
+      </div>
+
+      <div class="field">
+        <label for="opt-lang">Ngôn ngữ giao diện</label>
+        <select id="opt-lang">
+          <option value="vi">Tiếng Việt (Gmail VN)</option>
+          <option value="en">English (Gmail US)</option>
+        </select>
+      </div>
+
+      <div class="field">
+        <label for="opt-email">Email hiển thị trên tab &amp; thư</label>
+        <input type="text" id="opt-email" placeholder="user.workspace@gmail.com" />
+      </div>
+
+      <label class="check-row">
+        <span>Hiện thanh Mail / Chat / Meet bên trái</span>
+        <input type="checkbox" id="opt-rail" />
+      </label>
+
+      <label class="check-row">
+        <span>Ẩn ảnh đại diện (dùng chữ cái Gmail)</span>
+        <input type="checkbox" id="opt-avatar" />
+      </label>
+
+      <label class="check-row">
+        <span>Ẩn ảnh/sticker thành tệp đính kèm</span>
+        <input type="checkbox" id="opt-media" />
+      </label>
+
+      <label class="check-row">
+        <span>Tạo tiêu đề email công việc tự động</span>
+        <input type="checkbox" id="opt-subjects" />
+      </label>
+
+      <label class="check-row">
+        <span>Nhấn Enter để gửi nhanh</span>
+        <input type="checkbox" id="opt-enter" />
+      </label>
+    </section>
+
+    <footer class="popup-foot">
+      <span>Hỗ trợ: messenger.com &amp; facebook.com/messages</span>
+      <span class="kbd">Alt + G</span>
+    </footer>
+  </div>
+
+  <script src="../src/defaults.js"></script>
+  <script src="popup.js"></script>
+</body>
+</html>

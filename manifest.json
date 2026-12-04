@@ -1,0 +1,85 @@
+{
+  "manifest_version": 3,
+  "name": "Mess2Mail — Gmail Skin for Messenger",
+  "short_name": "Mess2Mail",
+  "version": "1.0.0",
+  "description": "Biến giao diện Facebook Messenger thành Gmail 100% y hệt mail thật — hỗ trợ đọc, trả lời, gửi file, ẩn ảnh và phím tắt chuyển đổi nhanh.",
+  "permissions": [
+    "storage"
+  ],
+  "host_permissions": [
+    "https://www.messenger.com/*",
+    "https://www.facebook.com/messages*"
+  ],
+  "icons": {
+    "16": "icons/icon16.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
+  "action": {
+    "default_title": "Mess2Mail (Alt+G để bật/tắt nhanh)",
+    "default_popup": "popup/popup.html",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "48": "icons/icon48.png",
+      "128": "icons/icon128.png"
+    }
+  },
+  "background": {
+    "service_worker": "src/background.js"
+  },
+  "commands": {
+    "toggle-gmail-mode": {
+      "suggested_key": {
+        "default": "Alt+G",
+        "mac": "Alt+G"
+      },
+      "description": "Bật / Tắt chế độ giao diện Gmail ngay lập tức"
+    }
+  },
+  "web_accessible_resources": [
+    {
+      "resources": [
+        "icons/icon128.png",
+        "assets/*",
+        "assets/gm3/*",
+        "assets/fonts/*"
+      ],
+      "matches": [
+        "https://www.messenger.com/*",
+        "https://www.facebook.com/*"
+      ]
+    }
+  ],
+  "content_scripts": [
+    {
+      "matches": [
+        "https://www.messenger.com/*",
+        "https://www.facebook.com/messages*"
+      ],
+      "css": [
+        "src/early-cover.css"
+      ],
+      "run_at": "document_start"
+    },
+    {
+      "matches": [
+        "https://www.messenger.com/*",
+        "https://www.facebook.com/messages*"
+      ],
+      "css": [
+        "src/fonts.css",
+        "src/gmail-ui.css"
+      ],
+      "js": [
+        "src/defaults.js",
+        "src/icons.js",
+        "src/i18n.js",
+        "src/messenger-bridge.js",
+        "src/gmail-renderer.js",
+        "src/content.js"
+      ],
+      "run_at": "document_idle"
+    }
+  ]
+}
