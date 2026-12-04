@@ -25,9 +25,6 @@ window.MGM_I18N = (() => {
       forward: "Chuyển tiếp",
       send: "Gửi",
       replyPlaceholder: "Nhập nội dung phản hồi...",
-      newMessage: "Thư mới",
-      recipients: "Người nhận",
-      subject: "Chủ đề",
       loadOlder: "Hiển thị các thư cũ hơn trong chuỗi",
       noConversations: "Không có thư nào trong mục này.",
       loadingInbox: "Đang tải hộp thư đến...",
@@ -46,15 +43,7 @@ window.MGM_I18N = (() => {
       settingTheme: "Giao diện Gmail",
       themeLight: "Sáng (Mặc định)",
       themeDark: "Tối (Dark Mode)",
-      settingLeftRail: "Hiện thanh Mail / Chat / Meet bên trái",
-      railMail: "Thư",
-      railChat: "Chat",
-      railMeet: "Meet",
       askGemini: "Hỏi Gemini",
-      summarizeEmail: "Tóm tắt email này",
-      geminiTitle: "Gemini trong Gmail",
-      geminiIntro: "Tóm tắt nhanh các thư gần đây trong hộp thư của bạn:",
-      geminiThreadLabel: "Tóm tắt chuỗi thư",
       badgeNew: "Mới",
       storageFooter: "Đã dùng 6,42 GB trong tổng số 15 GB",
       termsFooter: "Điều khoản · Quyền riêng tư · Chính sách chương trình",
@@ -71,8 +60,7 @@ window.MGM_I18N = (() => {
       tooltipAttach: "Đính kèm tệp",
       tooltipDiscard: "Hủy bản nháp",
       sentToast: "Đã gửi thư.",
-      syncToast: "Đã đồng bộ hộp thư.",
-      pickContactFirst: "Vui lòng chọn người nhận từ danh sách."
+      syncToast: "Đã đồng bộ hộp thư."
     },
     en: {
       searchPlaceholder: "Search mail",
@@ -98,9 +86,6 @@ window.MGM_I18N = (() => {
       forward: "Forward",
       send: "Send",
       replyPlaceholder: "Write your reply...",
-      newMessage: "New Message",
-      recipients: "Recipients",
-      subject: "Subject",
       loadOlder: "Show older messages in thread",
       noConversations: "No conversations in this folder.",
       loadingInbox: "Loading inbox...",
@@ -119,15 +104,7 @@ window.MGM_I18N = (() => {
       settingTheme: "Gmail appearance",
       themeLight: "Light (Default)",
       themeDark: "Dark Mode",
-      settingLeftRail: "Show left Mail / Chat / Meet rail",
-      railMail: "Mail",
-      railChat: "Chat",
-      railMeet: "Meet",
       askGemini: "Ask Gemini",
-      summarizeEmail: "Summarize this email",
-      geminiTitle: "Gemini in Gmail",
-      geminiIntro: "Quick overview of your recent inbox threads:",
-      geminiThreadLabel: "Thread summary",
       badgeNew: "New",
       storageFooter: "6.42 GB of 15 GB used",
       termsFooter: "Terms · Privacy · Program Policies",
@@ -144,8 +121,7 @@ window.MGM_I18N = (() => {
       tooltipAttach: "Attach files",
       tooltipDiscard: "Discard draft",
       sentToast: "Message sent.",
-      syncToast: "Inbox synced.",
-      pickContactFirst: "Please choose a recipient from your contacts."
+      syncToast: "Inbox synced."
     }
   };
 

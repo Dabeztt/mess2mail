@@ -340,6 +340,9 @@
       const convs = window.MGM_BRIDGE.getConversations();
       const thread = window.MGM_BRIDGE.getActiveThread(convs);
       window.MGM_RENDERER.updateData(convs, thread);
+      const unread = window.MGM_RENDERER.getUnreadCount();
+      const inboxWord = settings.lang === "en" ? "Inbox" : "Hộp thư đến";
+      document.title = `${inboxWord}${unread > 0 ? ` (${unread})` : ""} - ${settings.myEmail} - Gmail`;
     }
 
     function mountDemo() {

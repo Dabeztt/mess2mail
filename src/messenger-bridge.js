@@ -20,7 +20,9 @@ window.MGM_BRIDGE = (() => {
     /\b(?:you sent|you replied|you unsent|bạn đã gửi|bạn đã trả lời|bạn đã thu hồi)\b/i;
 
   function isOutsideOverlay(el) {
-    return Boolean(el && !el.closest(`#${ROOT_ID}`));
+    if (!el) return false;
+    const elem = el.nodeType === Node.ELEMENT_NODE ? el : el.parentElement;
+    return Boolean(elem && !elem.closest(`#${ROOT_ID}`));
   }
 
   function extractThreadId(hrefOrPath) {

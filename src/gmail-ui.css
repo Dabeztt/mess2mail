@@ -70,76 +70,9 @@
   filter: none;
 }
 
-/* ---------- FAR-LEFT INTEGRATED VIEW RAIL (68px, #eaf1fb) ---------- */
-.mgm-app-rail {
-  width: 68px;
-  min-width: 68px;
-  background-color: #eaf1fb;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  padding-top: 12px;
-  gap: 14px;
-  flex-shrink: 0;
-}
-
-.mgm-app-rail-item {
-  width: 56px;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 3px;
-  cursor: pointer;
-  color: #444746;
-  position: relative;
-}
-
-.mgm-app-rail-pill {
-  width: 48px;
-  height: 32px;
-  border-radius: 16px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  transition: background-color 0.14s ease;
-  position: relative;
-}
-
-.mgm-app-rail-item:hover .mgm-app-rail-pill {
-  background-color: rgba(68, 71, 70, 0.1);
-}
-
-.mgm-app-rail-item.active .mgm-app-rail-pill {
-  background-color: #d3e3fd;
-  color: #041e49;
-}
-
-.mgm-app-rail-item.active {
-  color: #041e49;
-  font-weight: 600;
-}
-
-.mgm-app-rail-label {
-  font-size: 11px;
-  line-height: 1.2;
-}
-
-.mgm-rail-badge {
-  position: absolute;
-  top: -2px;
-  right: 4px;
-  min-width: 16px;
-  height: 16px;
-  padding: 0 4px;
-  border-radius: 8px;
-  background-color: #b3261e;
-  color: #ffffff;
-  font-size: 10px;
-  font-weight: 700;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  border: 2px solid #eaf1fb;
+.mgm-send-caret .mgm-gm3-icon,
+.mgm-lightbox-close .mgm-gm3-icon {
+  filter: invert(1);
 }
 
 /* ---------- RIGHT SHELL COLUMN (Header + Body) ---------- */
@@ -551,11 +484,11 @@
   position: relative;
 }
 
-/* Action Toolbar (48px — exact live mail.google.com) */
+/* Action Toolbar (48px — exact live mail.google.com, checkbox aligned at x=272px) */
 .mgm-toolbar {
   height: 48px;
   min-height: 48px;
-  padding: 0 16px;
+  padding: 0 16px 0 9px;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -944,43 +877,12 @@
   border-radius: 4px;
 }
 
-/* Gemini Summarize Pill (Latest 2025-2026 Gmail) */
 .mgm-thread-subbar {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
   gap: 8px;
   padding: 2px 0 12px 56px;
-}
-
-.mgm-gemini-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  height: 30px;
-  padding: 0 12px !important;
-  border-radius: 16px;
-  border: 1px solid #d3e3fd !important;
-  background: linear-gradient(90deg, #f3f7ff 0%, #f8f3ff 100%) !important;
-  color: #1f1f1f !important;
-  font-size: 12px;
-  font-weight: 500;
-  transition: box-shadow 0.14s ease;
-}
-
-.mgm-gemini-pill:hover {
-  box-shadow: 0 1px 3px rgba(60, 64, 67, 0.2);
-}
-
-.mgm-gemini-summary-box {
-  margin: 0 0 14px 56px;
-  padding: 12px 16px;
-  border-radius: 12px;
-  background: linear-gradient(135deg, #f3f7ff 0%, #f9f5ff 100%);
-  border: 1px solid #d3e3fd;
-  font-size: 13px;
-  color: #1f1f1f;
-  line-height: 1.5;
 }
 
 .mgm-load-older-btn {
@@ -1245,7 +1147,7 @@
   min-height: 86px;
   max-height: 240px;
   border: none;
-  resize: vertical;
+  resize: none;
   padding: 8px 16px 12px;
   font-size: 14px;
   line-height: 1.5;
@@ -1418,79 +1320,6 @@
   border-color: #0b57d0;
 }
 
-.mgm-gemini-card {
-  padding: 12px 14px;
-  border-radius: 12px;
-  background: #f0f4f9;
-  font-size: 13px;
-  line-height: 1.5;
-  color: #1f1f1f;
-}
-
-/* ---------- COMPOSE POPUP MODAL (Bottom Right) ---------- */
-.mgm-compose-modal {
-  position: fixed;
-  right: 72px;
-  bottom: 0;
-  width: 510px;
-  max-width: calc(100vw - 88px);
-  background: #ffffff;
-  border-radius: 8px 8px 0 0;
-  box-shadow: 0 8px 10px 1px rgba(0, 0, 0, 0.14), 0 3px 14px 2px rgba(0, 0, 0, 0.12), 0 5px 5px -3px rgba(0, 0, 0, 0.2);
-  z-index: 2147483645;
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-}
-
-.mgm-compose-modal.minimized .mgm-compose-modal-body {
-  display: none;
-}
-
-.mgm-compose-modal-head {
-  height: 40px;
-  background-color: #f2f6fc;
-  color: #041e49;
-  padding: 0 8px 0 16px;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  font-size: 14px;
-  font-weight: 500;
-  cursor: pointer;
-}
-
-.mgm-compose-modal-body {
-  display: flex;
-  flex-direction: column;
-}
-
-.mgm-compose-field {
-  border-bottom: 1px solid #f1f3f4;
-  padding: 8px 16px;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.mgm-compose-field select,
-.mgm-compose-field input {
-  flex: 1;
-  border: none;
-  font-size: 14px;
-  background: transparent;
-}
-
-.mgm-compose-textarea {
-  width: 100%;
-  height: 220px;
-  border: none;
-  padding: 12px 16px;
-  resize: none;
-  font-size: 14px;
-  line-height: 1.5;
-}
-
 /* ---------- MEDIA LIGHTBOX & TOAST ---------- */
 .mgm-lightbox {
   position: fixed;
@@ -1564,33 +1393,15 @@
   color: #e3e3e3;
 }
 
-#mgm-root.mgm-dark .mgm-app-rail {
-  background-color: #1b1b1b;
-}
-
-#mgm-root.mgm-dark .mgm-app-rail-item {
-  color: #c4c7c5;
-}
-
-#mgm-root.mgm-dark .mgm-app-rail-item.active .mgm-app-rail-pill {
-  background-color: #394457;
-  color: #c2e7ff;
-}
-
-#mgm-root.mgm-dark .mgm-app-rail-item.active {
-  color: #e3e3e3;
-}
-
-#mgm-root.mgm-dark .mgm-rail-badge {
-  border-color: #1b1b1b;
-}
-
 #mgm-root.mgm-dark .mgm-header,
 #mgm-root.mgm-dark .mgm-sidebar,
 #mgm-root.mgm-dark .mgm-right-rail {
   background-color: #111111;
 }
 
+#mgm-root.mgm-dark .mgm-hamburger-btn,
+#mgm-root.mgm-dark .mgm-search-icon-btn,
+#mgm-root.mgm-dark .mgm-filter-icon-btn,
 #mgm-root.mgm-dark .mgm-icon-btn,
 #mgm-root.mgm-dark .mgm-caret-tiny,
 #mgm-root.mgm-dark .mgm-nav-item,
@@ -1598,6 +1409,10 @@
   color: #e3e3e3;
 }
 
+#mgm-root.mgm-dark .mgm-hamburger-btn:hover,
+#mgm-root.mgm-dark .mgm-search-icon-btn:hover,
+#mgm-root.mgm-dark .mgm-filter-icon-btn:hover,
+#mgm-root.mgm-dark .mgm-user-avatar-wrap:hover,
 #mgm-root.mgm-dark .mgm-icon-btn:hover,
 #mgm-root.mgm-dark .mgm-nav-item:hover {
   background-color: rgba(255, 255, 255, 0.08);
@@ -1638,6 +1453,10 @@
   color: #ffffff;
 }
 
+#mgm-root.mgm-dark .mgm-nav-item.active .mgm-nav-icon img {
+  filter: brightness(0) invert(1);
+}
+
 #mgm-root.mgm-dark .mgm-nav-count {
   color: #ffffff;
 }
@@ -1646,8 +1465,7 @@
 #mgm-root.mgm-dark .mgm-toolbar,
 #mgm-root.mgm-dark .mgm-tabs,
 #mgm-root.mgm-dark .mgm-settings-drawer,
-#mgm-root.mgm-dark .mgm-reply-box,
-#mgm-root.mgm-dark .mgm-compose-modal {
+#mgm-root.mgm-dark .mgm-reply-box {
   background-color: #1f1f1f;
   color: #e3e3e3;
   border-color: #333537;
@@ -1656,9 +1474,26 @@
 #mgm-root.mgm-dark .mgm-toolbar,
 #mgm-root.mgm-dark .mgm-tabs,
 #mgm-root.mgm-dark .mgm-msg-card,
-#mgm-root.mgm-dark .mgm-settings-header,
-#mgm-root.mgm-dark .mgm-compose-field {
+#mgm-root.mgm-dark .mgm-settings-header {
   border-color: #333537;
+}
+
+#mgm-root.mgm-dark .mgm-tabs {
+  box-shadow: inset 0 -1px 0 0 rgba(255, 255, 255, 0.1);
+}
+
+#mgm-root.mgm-dark .mgm-tab:hover,
+#mgm-root.mgm-dark .mgm-split-btn:hover,
+#mgm-root.mgm-dark .mgm-page-range:hover {
+  background-color: rgba(255, 255, 255, 0.08);
+}
+
+#mgm-root.mgm-dark .mgm-reply-box {
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.45), 0 2px 6px 2px rgba(0, 0, 0, 0.3);
+}
+
+#mgm-root.mgm-dark #mgm-emoji-bar {
+  border-top-color: #333537 !important;
 }
 
 #mgm-root.mgm-dark .mgm-email-row {
@@ -1670,6 +1505,35 @@
 #mgm-root.mgm-dark .mgm-email-row.unread {
   background-color: #242528;
   color: #ffffff;
+}
+
+#mgm-root.mgm-dark .mgm-email-row.selected {
+  background-color: #2b3b55;
+}
+
+#mgm-root.mgm-dark .mgm-email-row:hover {
+  box-shadow: inset 1px 0 0 rgba(255, 255, 255, 0.16), inset -1px 0 0 rgba(255, 255, 255, 0.16), 0 1px 3px rgba(0, 0, 0, 0.45);
+}
+
+#mgm-root.mgm-dark .mgm-msg-card.collapsed:hover {
+  background-color: #282a2c;
+}
+
+#mgm-root.mgm-dark .mgm-toolbar-divider {
+  background-color: #3c4043;
+}
+
+#mgm-root.mgm-dark .mgm-rail-divider {
+  border-top-color: #3c4043;
+}
+
+#mgm-root.mgm-dark .mgm-pill-outline-btn {
+  border-color: #5f6368 !important;
+  color: #e3e3e3 !important;
+}
+
+#mgm-root.mgm-dark .mgm-pill-outline-btn:hover {
+  background-color: rgba(255, 255, 255, 0.08);
 }
 
 #mgm-root.mgm-dark .mgm-row-sender,
@@ -1684,12 +1548,29 @@
 
 #mgm-root.mgm-dark .mgm-row-snippet,
 #mgm-root.mgm-dark .mgm-row-time,
+#mgm-root.mgm-dark .mgm-page-range,
+#mgm-root.mgm-dark .mgm-tab-sub,
+#mgm-root.mgm-dark .mgm-inbox-footer,
+#mgm-root.mgm-dark .mgm-reply-header,
+#mgm-root.mgm-dark .mgm-attachment-sub,
 #mgm-root.mgm-dark .mgm-msg-sender-email,
 #mgm-root.mgm-dark .mgm-msg-to-line,
 #mgm-root.mgm-dark .mgm-msg-time,
 #mgm-root.mgm-dark .mgm-setting-row,
 #mgm-root.mgm-dark .mgm-setting-col {
   color: #9aa0a6;
+}
+
+#mgm-root.mgm-dark .mgm-email-row.unread .mgm-row-time {
+  color: #ffffff;
+}
+
+#mgm-root.mgm-dark .mgm-storage-bar {
+  background-color: #3c4043;
+}
+
+#mgm-root.mgm-dark .mgm-storage-fill {
+  background-color: #9aa0a6;
 }
 
 #mgm-root.mgm-dark .mgm-row-check,
@@ -1705,24 +1586,35 @@
   color: #a8c7fa;
 }
 
+#mgm-root.mgm-dark .mgm-tab.active > img {
+  filter: brightness(1.75) saturate(0.85);
+}
+
 #mgm-root.mgm-dark .mgm-tab.active::after {
   background-color: #a8c7fa;
 }
 
 #mgm-root.mgm-dark .mgm-inbox-chip,
 #mgm-root.mgm-dark .mgm-load-older-btn,
-#mgm-root.mgm-dark .mgm-attachment-chip,
-#mgm-root.mgm-dark .mgm-gemini-card {
+#mgm-root.mgm-dark .mgm-attachment-chip {
   background-color: #2c2d30 !important;
   color: #e3e3e3 !important;
   border-color: #444746 !important;
 }
 
-#mgm-root.mgm-dark .mgm-gemini-pill,
-#mgm-root.mgm-dark .mgm-gemini-summary-box {
-  background: #282c34 !important;
-  border-color: #444f66 !important;
-  color: #e3e3e3 !important;
+#mgm-root.mgm-dark .mgm-load-older-btn:hover,
+#mgm-root.mgm-dark .mgm-attachment-chip:hover {
+  background-color: #3a3c40 !important;
+  border-color: #5f6368 !important;
+}
+
+#mgm-root.mgm-dark .mgm-setting-btn-primary {
+  color: #a8c7fa !important;
+  border-color: #5f6368 !important;
+}
+
+#mgm-root.mgm-dark .mgm-setting-btn-primary:hover {
+  background-color: rgba(168, 199, 250, 0.1) !important;
 }
 
 #mgm-root.mgm-dark .mgm-setting-input,
@@ -1730,11 +1622,15 @@
   background: #282a2c;
   border-color: #444746;
   color: #e3e3e3;
+  color-scheme: dark;
 }
 
-#mgm-root.mgm-dark .mgm-compose-modal-head {
-  background: #282a2c;
-  color: #e3e3e3;
+#mgm-root.mgm-dark ::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.22);
+}
+
+#mgm-root.mgm-dark ::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.38);
 }
 
 /* Custom subtle scrollbars matching Gmail */

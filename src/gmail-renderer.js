@@ -1,5 +1,7 @@
 /* ============================================================================
-   Mess2Mail — 100% Authentic Gmail 2025-2026 Material 3 Interactive Renderer
+   Mess2Mail — Pixel-Perfect Gmail 2026 Material 3 Renderer (Lean Core Logic)
+   Keeps 100% authentic Gmail layout & visual chrome; runs clean logic for real
+   Messenger chat (Inbox, Search, Starred, Sent, Thread, Reply, Media, Settings).
    ============================================================================ */
 
 window.MGM_RENDERER = (() => {
@@ -9,23 +11,16 @@ window.MGM_RENDERER = (() => {
 
   const state = {
     view: "inbox", // "inbox" | "thread"
-    folder: "inbox", // "inbox" | "starred" | "snoozed" | "sent" | "drafts"
+    folder: "inbox", // "inbox" | "starred" | "snoozed" | "sent" | "drafts" | "purchases"
     tab: "primary", // "primary" | "promotions" | "social" | "updates"
     sidebarCollapsed: false,
-    drawerMode: null, // null | "settings" | "gemini"
-    composeOpen: false,
-    composeMinimized: false,
-    threadSummaryOpen: false,
+    settingsOpen: false,
     searchQuery: "",
     activeThreadId: null,
     conversations: [],
     thread: { id: null, name: "", avatar: "", messages: [] },
     selectedIds: new Set(),
     starredIds: new Set(loadJsonArray("mgm_starred")),
-    archivedIds: new Set(loadJsonArray("mgm_archived")),
-    snoozedIds: new Set(loadJsonArray("mgm_snoozed")),
-    readOverrides: loadJsonObj("mgm_read_overrides"),
-    drafts: loadJsonObj("mgm_drafts"),
     collapsedCardKeys: new Set(),
     replyOpen: true,
     settings: { ...globalThis.MGM_DEFAULT_SETTINGS },
@@ -55,45 +50,12 @@ window.MGM_RENDERER = (() => {
     }
   }
 
-  function loadJsonObj(key) {
-    try {
-      const v = JSON.parse(localStorage.getItem(key) || "{}");
-      return v && typeof v === "object" ? v : {};
-    } catch {
-      return {};
-    }
-  }
-
   function saveSet(key, set) {
     try {
       localStorage.setItem(key, JSON.stringify(Array.from(set)));
     } catch {
       // ignore storage quota errors
     }
-  }
-
-  function saveDrafts() {
-    try {
-      localStorage.setItem("mgm_drafts", JSON.stringify(state.drafts));
-    } catch {
-      // ignore
-    }
-  }
-
-  function saveReadOverrides() {
-    try {
-      localStorage.setItem("mgm_read_overrides", JSON.stringify(state.readOverrides));
-    } catch {
-      // ignore
-    }
-  }
-
-  function isConvUnread(conv) {
-    const ov = state.readOverrides[conv.id];
-    if (ov && ov.snippet === conv.snippet) {
-      return Boolean(ov.unread);
-    }
-    return Boolean(conv.unread);
   }
 
   function escapeHtml(str) {
@@ -118,37 +80,31 @@ window.MGM_RENDERER = (() => {
     clearTimeout(state.toastTimer);
     state.toastTimer = setTimeout(() => {
       toast.classList.remove("show");
-    }, 2600);
+    }, 2400);
   }
 
   function getFilteredConversations() {
     const q = state.searchQuery.trim().toLowerCase();
     return state.conversations.filter((conv) => {
       if (state.folder === "starred" && !state.starredIds.has(conv.id)) return false;
-      if (state.folder === "snoozed" && !state.snoozedIds.has(conv.id)) return false;
-      if (state.folder === "drafts" && !(state.drafts[conv.id] || "").trim()) return false;
-      if (state.folder === "purchases") return false;
+      if (state.folder === "snoozed" || state.folder === "drafts" || state.folder === "purchases") {
+        return false;
+      }
       if (state.folder === "sent") {
         const s = (conv.snippet || "").toLowerCase();
-        if (!s.startsWith("you:") && !s.startsWith("bạn:")) {
-          return false;
-        }
+        if (!s.startsWith("you:") && !s.startsWith("bạn:")) return false;
       }
 
       if (state.folder === "inbox") {
-        if (state.tab === "promotions") {
-          if (!state.archivedIds.has(conv.id)) return false;
-        } else {
-          if (state.archivedIds.has(conv.id)) return false;
-          if (state.tab === "social") {
-            const isGroup =
-              conv.name.includes(",") ||
-              conv.name.toLowerCase().includes("nhóm") ||
-              conv.name.toLowerCase().includes("group");
-            if (!isGroup) return false;
-          } else if (state.tab === "updates") {
-            if (!isConvUnread(conv)) return false;
-          }
+        if (state.tab === "promotions") return false;
+        if (state.tab === "social") {
+          const isGroup =
+            conv.name.includes(",") ||
+            conv.name.toLowerCase().includes("nhóm") ||
+            conv.name.toLowerCase().includes("group");
+          if (!isGroup) return false;
+        } else if (state.tab === "updates") {
+          if (!conv.unread) return false;
         }
       }
 
@@ -169,7 +125,7 @@ window.MGM_RENDERER = (() => {
   }
 
   function getUnreadCount() {
-    return state.conversations.filter((c) => isConvUnread(c) && !state.archivedIds.has(c.id)).length;
+    return state.conversations.filter((c) => c.unread).length;
   }
 
   function groupMessagesToEmailCards(messages) {
@@ -196,19 +152,6 @@ window.MGM_RENDERER = (() => {
       }
     }
     return cards;
-  }
-
-  function buildLocalThreadSummary() {
-    const msgs = state.thread.messages || [];
-    if (msgs.length === 0) return t("loadingThread");
-    const lastTwo = msgs
-      .filter((m) => m.text)
-      .slice(-2)
-      .map((m) => `${m.isMine ? t("me") : m.senderName}: "${m.text.slice(0, 90)}"`);
-    if (state.settings.lang === "en") {
-      return `This thread has ${msgs.length} messages. Latest points: ${lastTwo.join(" · ") || "Attachment shared."}`;
-    }
-    return `Chuỗi thư gồm ${msgs.length} tin nhắn. Nội dung gần nhất: ${lastTwo.join(" · ") || "Có tệp đính kèm được chia sẻ."}`;
   }
 
   function mount(initialSettings, cbs) {
@@ -244,44 +187,16 @@ window.MGM_RENDERER = (() => {
   function renderShell() {
     if (!rootEl) return;
     const myInitial = (state.settings.myEmail || "U")[0].toUpperCase();
-    const showRail = Boolean(state.settings.showLeftRail);
 
     rootEl.classList.toggle("sidebar-collapsed", state.sidebarCollapsed);
     rootEl.classList.toggle("mgm-dark", state.settings.theme === "dark");
 
     rootEl.innerHTML = `
-      ${
-        showRail
-          ? `<aside class="mgm-app-rail">
-              <button class="mgm-icon-btn" id="mgm-menu-btn" title="Menu">${ICONS.menu}</button>
-              <div class="mgm-app-rail-item active" id="mgm-rail-mail" title="${escapeHtml(t("railMail"))}">
-                <div class="mgm-app-rail-pill">
-                  ${ICONS.railMail}
-                  <span class="mgm-rail-badge" id="mgm-rail-badge" style="display:none"></span>
-                </div>
-                <span class="mgm-app-rail-label">${escapeHtml(t("railMail"))}</span>
-              </div>
-              <div class="mgm-app-rail-item" title="${escapeHtml(t("railChat"))}">
-                <div class="mgm-app-rail-pill">${ICONS.railChat}</div>
-                <span class="mgm-app-rail-label">${escapeHtml(t("railChat"))}</span>
-              </div>
-              <div class="mgm-app-rail-item" title="${escapeHtml(t("railMeet"))}">
-                <div class="mgm-app-rail-pill">${ICONS.railMeet}</div>
-                <span class="mgm-app-rail-label">${escapeHtml(t("railMeet"))}</span>
-              </div>
-            </aside>`
-          : ""
-      }
-
       <div class="mgm-shell-right">
         <!-- TOP HEADER (exact live mail.google.com layout & order) -->
         <header class="mgm-header">
           <div class="mgm-header-left">
-            ${
-              showRail
-                ? ""
-                : `<button class="mgm-hamburger-btn" id="mgm-menu-btn" title="Main menu">${ICONS.menu}</button>`
-            }
+            <button class="mgm-hamburger-btn" id="mgm-menu-btn" title="Main menu">${ICONS.menu}</button>
             <div class="mgm-brand" id="mgm-brand-btn" title="Gmail">
               ${state.settings.theme === "dark" ? ICONS.gmailLockupDark : ICONS.gmailLockupLight}
             </div>
@@ -299,16 +214,16 @@ window.MGM_RENDERER = (() => {
                 autocomplete="off"
               />
               <button class="mgm-icon-btn sm" id="mgm-search-clear" title="Clear" style="display:${state.searchQuery ? "inline-flex" : "none"}">${ICONS.close}</button>
-              <button class="mgm-filter-icon-btn" id="mgm-filter-btn" title="Show search options">${ICONS.tune}</button>
+              <button class="mgm-filter-icon-btn" title="Show search options">${ICONS.tune}</button>
             </div>
           </div>
 
           <div class="mgm-header-right">
-            <button class="mgm-icon-btn mgm-hdr-gap-8" id="mgm-help-btn" title="Support">${ICONS.help}</button>
+            <button class="mgm-icon-btn mgm-hdr-gap-8" title="Support">${ICONS.help}</button>
             <button class="mgm-icon-btn mgm-hdr-gap-8" id="mgm-settings-btn" title="${escapeHtml(t("tooltipSettings"))}">${ICONS.settings}</button>
-            <button class="mgm-gemini-btn mgm-hdr-gap-12" id="mgm-gemini-btn" title="${escapeHtml(t("askGemini"))}">${ICONS.geminiSpark}</button>
-            <button class="mgm-upgrade-btn mgm-hdr-gap-12" id="mgm-upgrade-btn" title="${escapeHtml(t("upgrade"))}">${escapeHtml(t("upgrade"))}</button>
-            <button class="mgm-icon-btn mgm-hdr-gap-8" id="mgm-apps-btn" title="Google apps">${ICONS.apps}</button>
+            <button class="mgm-gemini-btn mgm-hdr-gap-12" title="${escapeHtml(t("askGemini"))}">${ICONS.geminiSpark}</button>
+            <button class="mgm-upgrade-btn mgm-hdr-gap-12" title="${escapeHtml(t("upgrade"))}">${escapeHtml(t("upgrade"))}</button>
+            <button class="mgm-icon-btn mgm-hdr-gap-8" title="Google apps">${ICONS.apps}</button>
             <div class="mgm-user-avatar-wrap" id="mgm-user-avatar" title="${escapeHtml(state.settings.myEmail)}">
               <div class="mgm-user-avatar">${escapeHtml(myInitial)}</div>
             </div>
@@ -328,7 +243,7 @@ window.MGM_RENDERER = (() => {
 
             <nav class="mgm-nav-list" id="mgm-nav-list">
               <div class="mgm-nav-item ${state.folder === "inbox" ? "active" : ""}" data-folder="inbox">
-                <span class="mgm-nav-icon">${state.folder === "inbox" ? ICONS.inboxActive : ICONS.inbox}</span>
+                <span class="mgm-nav-icon" id="mgm-inbox-nav-icon">${state.folder === "inbox" ? ICONS.inboxActive : ICONS.inbox}</span>
                 <span class="mgm-nav-label">${escapeHtml(t("inbox"))}</span>
                 <span class="mgm-nav-count" id="mgm-inbox-count"></span>
               </div>
@@ -347,13 +262,12 @@ window.MGM_RENDERER = (() => {
               <div class="mgm-nav-item ${state.folder === "drafts" ? "active" : ""}" data-folder="drafts">
                 <span class="mgm-nav-icon">${ICONS.drafts}</span>
                 <span class="mgm-nav-label">${escapeHtml(t("drafts"))}</span>
-                <span class="mgm-nav-count" id="mgm-drafts-count"></span>
               </div>
               <div class="mgm-nav-item ${state.folder === "purchases" ? "active" : ""}" data-folder="purchases">
                 <span class="mgm-nav-icon">${ICONS.purchases}</span>
                 <span class="mgm-nav-label">${escapeHtml(t("purchases"))}</span>
               </div>
-              <div class="mgm-nav-item" id="mgm-more-nav">
+              <div class="mgm-nav-item">
                 <span class="mgm-nav-icon">${ICONS.expandMore}</span>
                 <span class="mgm-nav-label">${escapeHtml(t("more"))}</span>
               </div>
@@ -361,15 +275,15 @@ window.MGM_RENDERER = (() => {
 
             <div class="mgm-labels-header">
               <span>${escapeHtml(t("labels"))}</span>
-              <button class="mgm-icon-btn sm" id="mgm-add-label-btn" title="Create new label">${ICONS.plus}</button>
+              <button class="mgm-icon-btn sm" title="Create new label">${ICONS.plus}</button>
             </div>
           </aside>
 
           <!-- MAIN WHITE CONTENT CARD -->
           <main class="mgm-main-card" id="mgm-main-card"></main>
 
-          <!-- RIGHT SIDE DRAWER (Quick Settings OR Gemini Side Panel) -->
-          <aside class="mgm-settings-drawer" id="mgm-settings-drawer" style="display:${state.drawerMode ? "flex" : "none"}"></aside>
+          <!-- QUICK SETTINGS DRAWER -->
+          <aside class="mgm-settings-drawer" id="mgm-settings-drawer" style="display:${state.settingsOpen ? "flex" : "none"}"></aside>
 
           <!-- RIGHT WORKSPACE COMPANION RAIL (exact 56px slot pitch) -->
           <aside class="mgm-right-rail">
@@ -384,52 +298,42 @@ window.MGM_RENDERER = (() => {
         </div>
       </div>
 
-      <!-- COMPOSE MODAL CONTAINER -->
-      <div id="mgm-compose-host"></div>
-
-      <!-- LIGHTBOX CONTAINER -->
       <div id="mgm-lightbox-host"></div>
-
-      <!-- HIDDEN FILE INPUT -->
       <input type="file" id="mgm-file-picker" multiple style="display:none" />
-
-      <!-- TOAST -->
       <div class="mgm-toast" id="mgm-toast"></div>
     `;
 
     renderMainCard(true);
-    renderSideDrawer();
-    if (state.composeOpen) renderComposeModal();
+    renderSettingsDrawer();
     updateSidebarBadges();
   }
 
   function bindShellEvents() {
     if (!rootEl) return;
 
-    const menuBtn = rootEl.querySelector("#mgm-menu-btn");
-    if (menuBtn) {
-      menuBtn.addEventListener("click", () => {
-        state.sidebarCollapsed = !state.sidebarCollapsed;
-        rootEl.classList.toggle("sidebar-collapsed", state.sidebarCollapsed);
-      });
-    }
-
-    const goHome = () => {
-      state.view = "inbox";
-      state.folder = "inbox";
-      state.searchQuery = "";
-      const inp = rootEl.querySelector("#mgm-search-input");
-      if (inp) inp.value = "";
-      updateActiveNav();
-      renderMainCard(true);
-    };
-
-    rootEl.querySelector("#mgm-brand-btn").addEventListener("click", goHome);
-    const railMail = rootEl.querySelector("#mgm-rail-mail");
-    if (railMail) railMail.addEventListener("click", goHome);
+    rootEl.querySelector("#mgm-menu-btn").addEventListener("click", () => {
+      state.sidebarCollapsed = !state.sidebarCollapsed;
+      rootEl.classList.toggle("sidebar-collapsed", state.sidebarCollapsed);
+    });
 
     const searchInput = rootEl.querySelector("#mgm-search-input");
     const searchClear = rootEl.querySelector("#mgm-search-clear");
+
+    rootEl.querySelector("#mgm-brand-btn").addEventListener("click", () => {
+      state.view = "inbox";
+      state.folder = "inbox";
+      state.tab = "primary";
+      state.searchQuery = "";
+      searchInput.value = "";
+      searchClear.style.display = "none";
+      updateActiveNav();
+      renderMainCard(true);
+    });
+
+    rootEl.querySelector("#mgm-search-btn").addEventListener("click", () => {
+      searchInput.focus();
+    });
+
     searchInput.addEventListener("input", (e) => {
       state.searchQuery = e.target.value;
       searchClear.style.display = state.searchQuery ? "inline-flex" : "none";
@@ -448,19 +352,24 @@ window.MGM_RENDERER = (() => {
       renderInboxRows(true);
     });
 
-    const toggleDrawer = (mode) => {
-      state.drawerMode = state.drawerMode === mode ? null : mode;
-      renderSideDrawer();
+    const toggleSettings = () => {
+      state.settingsOpen = !state.settingsOpen;
+      renderSettingsDrawer();
     };
 
-    rootEl.querySelector("#mgm-settings-btn").addEventListener("click", () => toggleDrawer("settings"));
-    rootEl.querySelector("#mgm-user-avatar").addEventListener("click", () => toggleDrawer("settings"));
-    rootEl.querySelector("#mgm-gemini-btn").addEventListener("click", () => toggleDrawer("gemini"));
+    rootEl.querySelector("#mgm-settings-btn").addEventListener("click", toggleSettings);
+    rootEl.querySelector("#mgm-user-avatar").addEventListener("click", toggleSettings);
 
     rootEl.querySelector("#mgm-compose-btn").addEventListener("click", () => {
-      state.composeOpen = true;
-      state.composeMinimized = false;
-      renderComposeModal();
+      if (state.view === "thread") {
+        const ta = rootEl.querySelector("#mgm-reply-textarea");
+        if (ta) {
+          ta.focus();
+          ta.scrollIntoView({ behavior: "smooth", block: "nearest" });
+          return;
+        }
+      }
+      searchInput.focus();
     });
 
     rootEl.querySelectorAll(".mgm-nav-item[data-folder]").forEach((item) => {
@@ -487,6 +396,10 @@ window.MGM_RENDERER = (() => {
     rootEl.querySelectorAll(".mgm-nav-item[data-folder]").forEach((el) => {
       el.classList.toggle("active", el.getAttribute("data-folder") === state.folder);
     });
+    const inboxIcon = rootEl.querySelector("#mgm-inbox-nav-icon");
+    if (inboxIcon) {
+      inboxIcon.innerHTML = state.folder === "inbox" ? ICONS.inboxActive : ICONS.inbox;
+    }
   }
 
   function updateSidebarBadges() {
@@ -494,16 +407,6 @@ window.MGM_RENDERER = (() => {
     const unread = getUnreadCount();
     const inboxCount = rootEl.querySelector("#mgm-inbox-count");
     if (inboxCount) inboxCount.textContent = unread > 0 ? String(unread) : "";
-
-    const railBadge = rootEl.querySelector("#mgm-rail-badge");
-    if (railBadge) {
-      railBadge.style.display = unread > 0 ? "inline-flex" : "none";
-      railBadge.textContent = unread > 99 ? "99+" : String(unread);
-    }
-
-    const draftNum = Object.values(state.drafts).filter((v) => v && v.trim()).length;
-    const draftsCount = rootEl.querySelector("#mgm-drafts-count");
-    if (draftsCount) draftsCount.textContent = draftNum > 0 ? String(draftNum) : "";
   }
 
   function renderMainCard(force = false) {
@@ -532,7 +435,7 @@ window.MGM_RENDERER = (() => {
         : "0";
 
     const unreadTotal = getUnreadCount();
-    const firstUnread = state.conversations.find((c) => isConvUnread(c));
+    const firstUnread = state.conversations.find((c) => c.unread);
     const updatesSub = firstUnread ? `${firstUnread.name} — ${firstUnread.snippet}` : t("tabUpdatesSub");
 
     mainCard.innerHTML = `
@@ -540,10 +443,10 @@ window.MGM_RENDERER = (() => {
         <div class="mgm-toolbar-left">
           <div class="mgm-split-btn">
             <button class="mgm-icon-btn sm" id="mgm-select-all" title="Select">${ICONS.checkboxOutline}</button>
-            <button class="mgm-caret-tiny" id="mgm-select-caret" title="Select options">${ICONS.arrowDropDown}</button>
+            <button class="mgm-caret-tiny" title="Select options">${ICONS.arrowDropDown}</button>
           </div>
           <button class="mgm-icon-btn sm" id="mgm-refresh-btn" title="${escapeHtml(t("tooltipRefresh"))}">${ICONS.refresh}</button>
-          <button class="mgm-icon-btn sm" id="mgm-more-toolbar" title="More">${ICONS.moreVert}</button>
+          <button class="mgm-icon-btn sm" title="More">${ICONS.moreVert}</button>
         </div>
         <div class="mgm-toolbar-right">
           <span class="mgm-page-range" id="mgm-inbox-range">${escapeHtml(rangeText)}</span>
@@ -647,7 +550,7 @@ window.MGM_RENDERER = (() => {
           c.name,
           c.snippet,
           c.time,
-          isConvUnread(c),
+          c.unread,
           state.starredIds.has(c.id),
           state.selectedIds.has(c.id)
         ])
@@ -674,7 +577,7 @@ window.MGM_RENDERER = (() => {
       updatesBadge.textContent = `${uCount} ${t("badgeNew").toLowerCase()}`;
     }
     if (updatesSubEl) {
-      const firstU = state.conversations.find((c) => isConvUnread(c));
+      const firstU = state.conversations.find((c) => c.unread);
       updatesSubEl.textContent = firstU ? `${firstU.name} — ${firstU.snippet}` : t("tabUpdatesSub");
     }
 
@@ -688,19 +591,15 @@ window.MGM_RENDERER = (() => {
     listEl.innerHTML = filtered
       .map((conv) => {
         const isStarred = state.starredIds.has(conv.id);
-        const isUnread = isConvUnread(conv);
         const isSelected = state.selectedIds.has(conv.id);
         const subject = I18N.getSubjectForConversation(
           conv,
           state.settings.lang,
           state.settings.workSubjects
         );
-        const draftPrefix = (state.drafts[conv.id] || "").trim()
-          ? `<span style="color:#d93025;font-weight:400;margin-right:6px;">${escapeHtml(t("drafts"))}</span>`
-          : "";
 
         return `
-          <div class="mgm-email-row ${isUnread ? "unread" : ""} ${isSelected ? "selected" : ""}" data-id="${escapeHtml(conv.id)}">
+          <div class="mgm-email-row ${conv.unread ? "unread" : ""} ${isSelected ? "selected" : ""}" data-id="${escapeHtml(conv.id)}">
             <span class="mgm-row-spacer"></span>
             <button class="mgm-row-check" data-action="select" title="Select">
               ${isSelected ? ICONS.checkboxChecked : ICONS.checkboxOutline}
@@ -708,17 +607,17 @@ window.MGM_RENDERER = (() => {
             <button class="mgm-row-star" data-action="star" title="Star">
               ${isStarred ? ICONS.starFilled : ICONS.starOutline}
             </button>
-            <div class="mgm-row-sender">${draftPrefix}${escapeHtml(conv.name)}</div>
+            <div class="mgm-row-sender">${escapeHtml(conv.name)}</div>
             <div class="mgm-row-content">
               <span class="mgm-row-subject">${escapeHtml(subject)}</span>
               <span class="mgm-row-snippet">&nbsp;-&nbsp;${escapeHtml(conv.snippet)}</span>
             </div>
             <div class="mgm-row-time">${escapeHtml(conv.time || "Now")}</div>
             <div class="mgm-row-actions">
-              <button class="mgm-icon-btn sm" data-action="archive" title="${escapeHtml(t("tooltipArchive"))}">${ICONS.archive}</button>
-              <button class="mgm-icon-btn sm" data-action="delete" title="${escapeHtml(t("tooltipDelete"))}">${ICONS.trash}</button>
-              <button class="mgm-icon-btn sm" data-action="toggle-unread" title="${escapeHtml(isUnread ? t("tooltipRead") : t("tooltipUnread"))}">${isUnread ? ICONS.markRead : ICONS.markUnread}</button>
-              <button class="mgm-icon-btn sm" data-action="snooze" title="${escapeHtml(t("tooltipSnooze"))}">${ICONS.snooze}</button>
+              <button class="mgm-icon-btn sm" data-action="noop" title="${escapeHtml(t("tooltipArchive"))}">${ICONS.archive}</button>
+              <button class="mgm-icon-btn sm" data-action="noop" title="${escapeHtml(t("tooltipDelete"))}">${ICONS.trash}</button>
+              <button class="mgm-icon-btn sm" data-action="noop" title="${escapeHtml(conv.unread ? t("tooltipRead") : t("tooltipUnread"))}">${conv.unread ? ICONS.markRead : ICONS.markUnread}</button>
+              <button class="mgm-icon-btn sm" data-action="noop" title="${escapeHtml(t("tooltipSnooze"))}">${ICONS.snooze}</button>
             </div>
           </div>
         `;
@@ -727,12 +626,21 @@ window.MGM_RENDERER = (() => {
 
     listEl.querySelectorAll(".mgm-email-row").forEach((row) => {
       const id = row.getAttribute("data-id");
-
       row.addEventListener("click", (e) => {
         const actionBtn = e.target.closest("[data-action]");
         if (actionBtn) {
           e.stopPropagation();
-          handleRowAction(id, actionBtn.getAttribute("data-action"));
+          const action = actionBtn.getAttribute("data-action");
+          if (action === "star") {
+            if (state.starredIds.has(id)) state.starredIds.delete(id);
+            else state.starredIds.add(id);
+            saveSet("mgm_starred", state.starredIds);
+            renderInboxRows(true);
+          } else if (action === "select") {
+            if (state.selectedIds.has(id)) state.selectedIds.delete(id);
+            else state.selectedIds.add(id);
+            renderInboxRows(true);
+          }
           return;
         }
         openThreadView(id);
@@ -740,49 +648,10 @@ window.MGM_RENDERER = (() => {
     });
   }
 
-  function handleRowAction(id, action) {
-    if (action === "star") {
-      if (state.starredIds.has(id)) state.starredIds.delete(id);
-      else state.starredIds.add(id);
-      saveSet("mgm_starred", state.starredIds);
-      renderInboxRows(true);
-    } else if (action === "select") {
-      if (state.selectedIds.has(id)) state.selectedIds.delete(id);
-      else state.selectedIds.add(id);
-      renderInboxRows(true);
-    } else if (action === "toggle-unread") {
-      const conv = state.conversations.find((c) => c.id === id);
-      if (conv) {
-        state.readOverrides[id] = {
-          unread: !isConvUnread(conv),
-          snippet: conv.snippet || ""
-        };
-        saveReadOverrides();
-        renderInboxRows(true);
-        updateSidebarBadges();
-      }
-    } else if (action === "archive" || action === "delete") {
-      if (action === "archive" && state.archivedIds.has(id)) {
-        state.archivedIds.delete(id);
-      } else {
-        state.archivedIds.add(id);
-      }
-      saveSet("mgm_archived", state.archivedIds);
-      renderInboxRows(true);
-      updateSidebarBadges();
-    } else if (action === "snooze") {
-      if (state.snoozedIds.has(id)) state.snoozedIds.delete(id);
-      else state.snoozedIds.add(id);
-      saveSet("mgm_snoozed", state.snoozedIds);
-      renderInboxRows(true);
-    }
-  }
-
   function openThreadView(threadId) {
     state.activeThreadId = threadId;
     state.view = "thread";
     state.replyOpen = true;
-    state.threadSummaryOpen = false;
     state.collapsedCardKeys.clear();
     callbacks.onOpenConversation(threadId);
     renderMainCard(true);
@@ -812,18 +681,17 @@ window.MGM_RENDERER = (() => {
     const currentIdx = filtered.findIndex((c) => c.id === conv.id);
     const counterText =
       currentIdx >= 0 ? `${currentIdx + 1} / ${filtered.length}` : `1 / ${Math.max(1, filtered.length)}`;
-    const draftVal = state.drafts[conv.id] || "";
 
     mainCard.innerHTML = `
       <div class="mgm-toolbar">
         <div class="mgm-toolbar-left">
           <button class="mgm-icon-btn sm" id="mgm-back-btn" title="${escapeHtml(t("tooltipBack"))}">${ICONS.arrowBack}</button>
-          <button class="mgm-icon-btn sm" id="mgm-thread-archive" title="${escapeHtml(t("tooltipArchive"))}">${ICONS.archive}</button>
+          <button class="mgm-icon-btn sm" title="${escapeHtml(t("tooltipArchive"))}">${ICONS.archive}</button>
           <button class="mgm-icon-btn sm" title="${escapeHtml(t("tooltipSpam"))}">${ICONS.report}</button>
-          <button class="mgm-icon-btn sm" id="mgm-thread-delete" title="${escapeHtml(t("tooltipDelete"))}">${ICONS.trash}</button>
+          <button class="mgm-icon-btn sm" title="${escapeHtml(t("tooltipDelete"))}">${ICONS.trash}</button>
           <div class="mgm-toolbar-divider"></div>
-          <button class="mgm-icon-btn sm" id="mgm-thread-unread" title="${escapeHtml(t("tooltipUnread"))}">${ICONS.markUnread}</button>
-          <button class="mgm-icon-btn sm" id="mgm-thread-snooze" title="${escapeHtml(t("tooltipSnooze"))}">${ICONS.snooze}</button>
+          <button class="mgm-icon-btn sm" title="${escapeHtml(t("tooltipUnread"))}">${ICONS.markUnread}</button>
+          <button class="mgm-icon-btn sm" title="${escapeHtml(t("tooltipSnooze"))}">${ICONS.snooze}</button>
           <button class="mgm-icon-btn sm" title="Labels">${ICONS.label}</button>
           <button class="mgm-icon-btn sm" title="More">${ICONS.moreVert}</button>
         </div>
@@ -847,17 +715,11 @@ window.MGM_RENDERER = (() => {
         </div>
 
         <div class="mgm-thread-subbar">
-          <button class="mgm-gemini-pill" id="mgm-summarize-btn">
-            ${ICONS.geminiSparkSmall}
-            <span>${escapeHtml(t("summarizeEmail"))}</span>
-          </button>
           <button class="mgm-load-older-btn" id="mgm-load-older-btn">
             ${ICONS.refresh}
             <span>${escapeHtml(t("loadOlder"))}</span>
           </button>
         </div>
-
-        <div class="mgm-gemini-summary-box" id="mgm-summary-box" style="display:${state.threadSummaryOpen ? "block" : "none"}"></div>
 
         <div id="mgm-thread-messages"></div>
 
@@ -881,7 +743,7 @@ window.MGM_RENDERER = (() => {
             class="mgm-reply-textarea"
             id="mgm-reply-textarea"
             placeholder="${escapeHtml(t("replyPlaceholder"))}"
-          >${escapeHtml(draftVal)}</textarea>
+          ></textarea>
 
           <div id="mgm-emoji-bar" style="display:none;padding:4px 16px 8px;gap:6px;flex-wrap:wrap;border-top:1px solid #f1f3f4;">
             ${["👍", "😊", "😂", "❤️", "🙏", "🔥", "👏", "😅", "🎉", "👌", "😢", "😮"]
@@ -916,37 +778,6 @@ window.MGM_RENDERER = (() => {
       renderMainCard(true);
     });
 
-    mainCard.querySelector("#mgm-thread-archive").addEventListener("click", () => {
-      state.archivedIds.add(conv.id);
-      saveSet("mgm_archived", state.archivedIds);
-      state.view = "inbox";
-      renderMainCard(true);
-      updateSidebarBadges();
-    });
-
-    mainCard.querySelector("#mgm-thread-delete").addEventListener("click", () => {
-      state.archivedIds.add(conv.id);
-      saveSet("mgm_archived", state.archivedIds);
-      state.view = "inbox";
-      renderMainCard(true);
-      updateSidebarBadges();
-    });
-
-    mainCard.querySelector("#mgm-thread-unread").addEventListener("click", () => {
-      state.readOverrides[conv.id] = { unread: true, snippet: conv.snippet || "" };
-      saveReadOverrides();
-      state.view = "inbox";
-      renderMainCard(true);
-      updateSidebarBadges();
-    });
-
-    mainCard.querySelector("#mgm-thread-snooze").addEventListener("click", () => {
-      state.snoozedIds.add(conv.id);
-      saveSet("mgm_snoozed", state.snoozedIds);
-      state.view = "inbox";
-      renderMainCard(true);
-    });
-
     mainCard.querySelector("#mgm-prev-thread").addEventListener("click", () => {
       if (currentIdx > 0) openThreadView(filtered[currentIdx - 1].id);
     });
@@ -954,17 +785,6 @@ window.MGM_RENDERER = (() => {
     mainCard.querySelector("#mgm-next-thread").addEventListener("click", () => {
       if (currentIdx >= 0 && currentIdx < filtered.length - 1) {
         openThreadView(filtered[currentIdx + 1].id);
-      }
-    });
-
-    mainCard.querySelector("#mgm-summarize-btn").addEventListener("click", () => {
-      state.threadSummaryOpen = !state.threadSummaryOpen;
-      const box = mainCard.querySelector("#mgm-summary-box");
-      if (box) {
-        box.style.display = state.threadSummaryOpen ? "block" : "none";
-        if (state.threadSummaryOpen) {
-          box.innerHTML = `<strong>${escapeHtml(t("geminiThreadLabel"))}:</strong> ${escapeHtml(buildLocalThreadSummary())}`;
-        }
       }
     });
 
@@ -988,9 +808,6 @@ window.MGM_RENDERER = (() => {
       const val = textarea.value.trim();
       if (!val) return;
       textarea.value = "";
-      delete state.drafts[conv.id];
-      saveDrafts();
-      updateSidebarBadges();
       const ok = await callbacks.onSendMessage(val);
       if (ok) {
         showToast(t("sentToast"));
@@ -1000,12 +817,6 @@ window.MGM_RENDERER = (() => {
         }, 250);
       }
     };
-
-    textarea.addEventListener("input", () => {
-      state.drafts[conv.id] = textarea.value;
-      saveDrafts();
-      updateSidebarBadges();
-    });
 
     textarea.addEventListener("keydown", (e) => {
       if (e.key === "Enter") {
@@ -1041,9 +852,6 @@ window.MGM_RENDERER = (() => {
 
     mainCard.querySelector("#mgm-reply-discard").addEventListener("click", () => {
       textarea.value = "";
-      delete state.drafts[conv.id];
-      saveDrafts();
-      updateSidebarBadges();
       state.replyOpen = false;
       mainCard.querySelector("#mgm-reply-box").style.display = "none";
       mainCard.querySelector("#mgm-thread-actions").style.display = "flex";
@@ -1266,49 +1074,19 @@ window.MGM_RENDERER = (() => {
     });
   }
 
-  /* ======================== SIDE DRAWER (QUICK SETTINGS / GEMINI) ======================== */
-  function renderSideDrawer() {
+  /* ======================== QUICK SETTINGS DRAWER ======================== */
+  function renderSettingsDrawer() {
     if (!rootEl) return;
     const drawer = rootEl.querySelector("#mgm-settings-drawer");
     if (!drawer) return;
 
-    if (!state.drawerMode) {
+    if (!state.settingsOpen) {
       drawer.style.display = "none";
       drawer.innerHTML = "";
       return;
     }
 
     drawer.style.display = "flex";
-
-    if (state.drawerMode === "gemini") {
-      const topUnread = state.conversations.filter((c) => isConvUnread(c)).slice(0, 3);
-      const listHtml =
-        topUnread.length > 0
-          ? topUnread
-              .map(
-                (c) =>
-                  `<div class="mgm-gemini-card"><strong>${escapeHtml(c.name)}</strong><br/>${escapeHtml(c.snippet)}</div>`
-              )
-              .join("")
-          : `<div class="mgm-gemini-card">${escapeHtml(buildLocalThreadSummary())}</div>`;
-
-      drawer.innerHTML = `
-        <div class="mgm-settings-header">
-          <span style="display:inline-flex;align-items:center;gap:8px;">${ICONS.geminiSpark} ${escapeHtml(t("geminiTitle"))}</span>
-          <button class="mgm-icon-btn sm" id="mgm-close-drawer">${ICONS.close}</button>
-        </div>
-        <div class="mgm-settings-body">
-          <div style="font-size:13px;color:#5f6368;">${escapeHtml(t("geminiIntro"))}</div>
-          ${listHtml}
-        </div>
-      `;
-      drawer.querySelector("#mgm-close-drawer").addEventListener("click", () => {
-        state.drawerMode = null;
-        renderSideDrawer();
-      });
-      return;
-    }
-
     drawer.innerHTML = `
       <div class="mgm-settings-header">
         <span>${escapeHtml(t("quickSettings"))}</span>
@@ -1334,11 +1112,6 @@ window.MGM_RENDERER = (() => {
             <option value="en" ${state.settings.lang === "en" ? "selected" : ""}>English (US)</option>
           </select>
         </div>
-
-        <label class="mgm-setting-row">
-          <span>${escapeHtml(t("settingLeftRail"))}</span>
-          <input type="checkbox" id="mgm-set-rail" ${state.settings.showLeftRail ? "checked" : ""} />
-        </label>
 
         <label class="mgm-setting-row">
           <span>${escapeHtml(t("settingStealthAvatar"))}</span>
@@ -1368,8 +1141,8 @@ window.MGM_RENDERER = (() => {
     `;
 
     drawer.querySelector("#mgm-close-drawer").addEventListener("click", () => {
-      state.drawerMode = null;
-      renderSideDrawer();
+      state.settingsOpen = false;
+      renderSettingsDrawer();
     });
 
     drawer.querySelector("#mgm-btn-switch-messenger").addEventListener("click", () => {
@@ -1385,112 +1158,13 @@ window.MGM_RENDERER = (() => {
 
     drawer.querySelector("#mgm-set-theme").addEventListener("change", (e) => patch({ theme: e.target.value }));
     drawer.querySelector("#mgm-set-lang").addEventListener("change", (e) => patch({ lang: e.target.value }));
-    drawer.querySelector("#mgm-set-rail").addEventListener("change", (e) => patch({ showLeftRail: e.target.checked }));
     drawer.querySelector("#mgm-set-avatar").addEventListener("change", (e) => patch({ stealthAvatar: e.target.checked }));
     drawer.querySelector("#mgm-set-media").addEventListener("change", (e) => patch({ stealthMedia: e.target.checked }));
     drawer.querySelector("#mgm-set-enter").addEventListener("change", (e) => patch({ enterToSend: e.target.checked }));
     drawer.querySelector("#mgm-set-subjects").addEventListener("change", (e) => patch({ workSubjects: e.target.checked }));
     drawer.querySelector("#mgm-set-email").addEventListener("change", (e) => {
-      const val = e.target.value.trim() || "user.workspace@gmail.com";
+      const val = e.target.value.trim() || globalThis.MGM_DEFAULT_SETTINGS.myEmail;
       patch({ myEmail: val });
-    });
-  }
-
-  /* ======================== COMPOSE MODAL ======================== */
-  function renderComposeModal() {
-    if (!rootEl) return;
-    const host = rootEl.querySelector("#mgm-compose-host");
-    if (!host) return;
-
-    if (!state.composeOpen) {
-      host.innerHTML = "";
-      return;
-    }
-
-    const options = state.conversations
-      .map(
-        (c) =>
-          `<option value="${escapeHtml(c.id)}">${escapeHtml(c.name)} &lt;${escapeHtml(
-            I18N.nameToEmail(c.name)
-          )}&gt;</option>`
-      )
-      .join("");
-
-    host.innerHTML = `
-      <div class="mgm-compose-modal ${state.composeMinimized ? "minimized" : ""}" id="mgm-compose-modal">
-        <div class="mgm-compose-modal-head" id="mgm-compose-head">
-          <span>${escapeHtml(t("newMessage"))}</span>
-          <div style="display:flex;gap:2px;">
-            <button class="mgm-icon-btn sm" id="mgm-compose-min" title="Minimize">${ICONS.minimize}</button>
-            <button class="mgm-icon-btn sm" id="mgm-compose-close" title="Close">${ICONS.close}</button>
-          </div>
-        </div>
-        <div class="mgm-compose-modal-body">
-          <div class="mgm-compose-field">
-            <select id="mgm-compose-to">
-              <option value="">— ${escapeHtml(t("recipients"))} —</option>
-              ${options}
-            </select>
-          </div>
-          <div class="mgm-compose-field">
-            <input type="text" id="mgm-compose-subject" placeholder="${escapeHtml(t("subject"))}" />
-          </div>
-          <textarea class="mgm-compose-textarea" id="mgm-compose-body" placeholder="${escapeHtml(t("replyPlaceholder"))}"></textarea>
-          <div class="mgm-reply-footer">
-            <div class="mgm-reply-footer-left">
-              <div class="mgm-send-split">
-                <button class="mgm-send-main" id="mgm-compose-send">${escapeHtml(t("send"))}</button>
-                <button class="mgm-send-caret">${ICONS.arrowDropDown}</button>
-              </div>
-              <button class="mgm-icon-btn sm" title="Formatting">${ICONS.textFormat}</button>
-              <button class="mgm-icon-btn sm" title="${escapeHtml(t("tooltipAttach"))}">${ICONS.attach}</button>
-              <button class="mgm-icon-btn sm" title="Drive">${ICONS.drive}</button>
-            </div>
-            <button class="mgm-icon-btn sm" id="mgm-compose-discard" title="${escapeHtml(t("tooltipDiscard"))}">${ICONS.trash}</button>
-          </div>
-        </div>
-      </div>
-    `;
-
-    host.querySelector("#mgm-compose-min").addEventListener("click", (e) => {
-      e.stopPropagation();
-      state.composeMinimized = !state.composeMinimized;
-      host.querySelector("#mgm-compose-modal").classList.toggle("minimized", state.composeMinimized);
-    });
-
-    host.querySelector("#mgm-compose-head").addEventListener("click", () => {
-      if (state.composeMinimized) {
-        state.composeMinimized = false;
-        host.querySelector("#mgm-compose-modal").classList.remove("minimized");
-      }
-    });
-
-    const closeCompose = () => {
-      state.composeOpen = false;
-      host.innerHTML = "";
-    };
-
-    host.querySelector("#mgm-compose-close").addEventListener("click", (e) => {
-      e.stopPropagation();
-      closeCompose();
-    });
-    host.querySelector("#mgm-compose-discard").addEventListener("click", closeCompose);
-
-    host.querySelector("#mgm-compose-send").addEventListener("click", async () => {
-      const targetId = host.querySelector("#mgm-compose-to").value;
-      const bodyText = host.querySelector("#mgm-compose-body").value.trim();
-      if (!targetId) {
-        showToast(t("pickContactFirst"));
-        return;
-      }
-      if (!bodyText) return;
-      callbacks.onOpenConversation(targetId);
-      state.activeThreadId = targetId;
-      setTimeout(async () => {
-        const ok = await callbacks.onSendMessage(bodyText);
-        if (ok) showToast(t("sentToast"));
-      }, 450);
-      closeCompose();
     });
   }
 
