@@ -1,5 +1,5 @@
 /* ============================================================================
-   Mess2Mail — 100% Authentic Gmail 2025-2026 Material 3 Desktop UI Stylesheet
+   Mess2Mail - 100% Authentic Gmail 2025-2026 Material 3 Desktop UI Stylesheet
    Supports Integrated Left Rail, Gemini Header & Summary Pill, Light & Dark Themes
    ============================================================================ */
 
@@ -7,6 +7,7 @@
   position: fixed;
   inset: 0;
   z-index: 2147483640;
+  contain: layout style paint;
   display: flex;
   flex-direction: row;
   background-color: #f8fafd;
@@ -84,7 +85,7 @@
   overflow: hidden;
 }
 
-/* ---------- TOP HEADER BAR (64px — exact live mail.google.com) ---------- */
+/* ---------- TOP HEADER BAR (64px - exact live mail.google.com) ---------- */
 .mgm-header {
   height: 64px;
   min-height: 64px;
@@ -316,7 +317,7 @@
   overflow: hidden;
 }
 
-/* ---------- LEFT SIDEBAR (256px / 72px collapsed — exact live mail.google.com) ---------- */
+/* ---------- LEFT SIDEBAR (256px / 72px collapsed - exact live mail.google.com) ---------- */
 .mgm-sidebar {
   width: 256px;
   min-width: 256px;
@@ -484,7 +485,7 @@
   position: relative;
 }
 
-/* Action Toolbar (48px — exact live mail.google.com, checkbox aligned at x=272px) */
+/* Action Toolbar (48px - exact live mail.google.com, checkbox aligned at x=272px) */
 .mgm-toolbar {
   height: 48px;
   min-height: 48px;
@@ -666,6 +667,7 @@
 
 .mgm-email-row {
   height: 40px;
+  contain: layout style;
   display: flex;
   align-items: center;
   padding: 0;
@@ -907,6 +909,7 @@
 .mgm-msg-card {
   border-bottom: 1px solid #f1f3f4;
   padding: 16px 0 20px;
+  contain: layout style;
 }
 
 .mgm-msg-card.collapsed {
@@ -1204,7 +1207,7 @@
   align-items: center;
 }
 
-/* ---------- RIGHT COMPANION RAIL (56px — exact live mail.google.com 56px pitch) ---------- */
+/* ---------- RIGHT COMPANION RAIL (56px - exact live mail.google.com 56px pitch) ---------- */
 .mgm-right-rail {
   width: 56px;
   min-width: 56px;
@@ -1383,6 +1386,35 @@
   text-align: center;
   color: #5f6368;
   font-size: 14px;
+}
+
+.mgm-empty-actionable {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+}
+
+.mgm-empty-text {
+  max-width: 460px;
+  margin: 0;
+  line-height: 1.5;
+}
+
+.mgm-empty-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+}
+
+.mgm-pill-outline-btn.mgm-pill-primary {
+  border-color: #0b57d0 !important;
+  color: #0b57d0 !important;
+}
+
+.mgm-pill-outline-btn.mgm-pill-primary:hover {
+  background-color: rgba(11, 87, 208, 0.08);
 }
 
 /* ============================================================================
@@ -1615,6 +1647,19 @@
 
 #mgm-root.mgm-dark .mgm-setting-btn-primary:hover {
   background-color: rgba(168, 199, 250, 0.1) !important;
+}
+
+#mgm-root.mgm-dark .mgm-empty-state {
+  color: #c4c7c5;
+}
+
+#mgm-root.mgm-dark .mgm-pill-outline-btn.mgm-pill-primary {
+  border-color: #a8c7fa !important;
+  color: #a8c7fa !important;
+}
+
+#mgm-root.mgm-dark .mgm-pill-outline-btn.mgm-pill-primary:hover {
+  background-color: rgba(168, 199, 250, 0.12);
 }
 
 #mgm-root.mgm-dark .mgm-setting-input,

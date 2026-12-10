@@ -1,5 +1,5 @@
 /* ============================================================================
-   Mess2Mail — Messenger DOM Bridge & Live Sync Engine
+   Mess2Mail - Messenger DOM Bridge & Live Sync Engine
    Reads conversations & messages from live Messenger DOM (messenger.com &
    facebook.com/messages, EN & VI, regular & E2EE) and bridges send/upload/nav.
    ============================================================================ */
@@ -11,13 +11,41 @@ window.MGM_BRIDGE = (() => {
     /^(?:\d+\s?(?:s|m|h|d|w|y|sec|min|hr|phút|giờ|ngày|tuần|năm)|just now|vừa xong|yesterday|hôm qua|today|hôm nay|mon|tue|wed|thu|fri|sat|sun|t[2-7]|cn|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)\s+\d{1,2}|\d{1,2}\s+thg\s+\d{1,2}|\d{1,2}:\d{2}(?:\s?[ap]m)?|\d{1,2}\/\d{1,2}(?:\/\d{2,4})?)$/i;
 
   const DATE_DIVIDER_REGEX =
-    /^(?:today|yesterday|hôm nay|hôm qua|mon|tue|wed|thu|fri|sat|sun|thứ\s?[2-7]|chủ nhật|t[2-7]|cn|\d{1,2}:\d{2}|\d{1,2}\s+thg\s+\d{1,2}|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)\s+\d{1,2})/i;
+    /^(?:(?:today|yesterday|hôm nay|hôm qua|mon|tue|wed|thu|fri|sat|sun|monday|tuesday|wednesday|thursday|friday|saturday|sunday|thứ\s?[2-7]|chủ nhật|t[2-7]|cn)\b|\d{1,2}:\d{2}|\d{1,2}\s+thg\s+\d{1,2}|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)\s+\d{1,2})/i;
 
   const IGNORE_LABELS_REGEX =
-    /^(?:you sent|bạn đã gửi|sent|delivered|seen|đã gửi|đã nhận|đã xem|edited|đã chỉnh sửa|reply|trả lời|react|bày tỏ cảm xúc|more|xem thêm|enter|active now|đang hoạt động|messenger|end-to-end encrypted|được mã hóa đầu cuối)$/i;
+    /^(?:you sent|bạn đã gửi|sent|delivered|seen|đã gửi|đã nhận|đã xem|edited|đã chỉnh sửa|reply|trả lời|react|bày tỏ cảm xúc|more|xem thêm|enter|active now|đang hoạt động|messenger|end-to-end encrypted|được mã hóa đầu cuối|forward|chuyển tiếp|remove|gỡ|unsend|thu hồi|pin|ghim|copy|sao chép)$/i;
 
   const OUTGOING_MARKER_REGEX =
-    /\b(?:you sent|you replied|you unsent|bạn đã gửi|bạn đã trả lời|bạn đã thu hồi)\b/i;
+    /\b(?:you sent|you replied|you unsent|you forwarded|bạn đã gửi|bạn đã trả lời|bạn đã thu hồi|bạn đã chuyển tiếp)\b/i;
+
+  const NON_THREAD_IDS = new Set([
+    "new",
+    "requests",
+    "filtered",
+    "archived",
+    "marketplace",
+    "active",
+    "communities",
+    "inbox",
+    "settings",
+    "e2ee"
+  ]);
+
+  const NAV_LINK_LABEL_REGEX =
+    /^(?:chats|đoạn chat|tin nhắn|messages|marketplace|message requests|tin nhắn đang chờ|archive|kho lưu trữ|archived chats|đoạn chat đã lưu trữ|communities|cộng đồng|people|mọi người|stories|tin|new message|tin nhắn mới|tạo đoạn chat mới)(?:\s*[-\u2013\u2014·:,•(]|\s*$)/i;
+
+  const SIDEBAR_GRID_LABEL_REGEX =
+    /^(?:chats|đoạn chat|chat list|danh sách đoạn chat|threads)$/i;
+
+  const MSG_GRID_LABEL_REGEX =
+    /(?:messages?|tin nhắn|conversation|cuộc trò chuyện|đoạn chat với|chat with)/i;
+
+  const BLOCKING_DIALOG_REGEX =
+    /(?:enter.*pin|nhập.*mã pin|mã pin|restore.*chat|khôi phục.*(?:đoạn chat|lịch sử|tin nhắn)|secure storage|bộ nhớ an toàn|one-time code|mã dùng một lần|verify.*identity|xác minh)/i;
+
+  const EMPTY_THREAD_HINT_REGEX =
+    /(?:you're connected on messenger|các bạn đã kết nối trên messenger|you're friends on facebook|các bạn là bạn bè trên facebook|start a conversation|bắt đầu cuộc trò chuyện|say hi|gửi lời chào)/i;
 
   function isOutsideOverlay(el) {
     if (!el) return false;
@@ -25,10 +53,32 @@ window.MGM_BRIDGE = (() => {
     return Boolean(elem && !elem.closest(`#${ROOT_ID}`));
   }
 
+  function isElementVisible(el, minSize = 1) {
+    if (!el || el.nodeType !== Node.ELEMENT_NODE) return false;
+    if (el.closest('[aria-hidden="true"], [hidden]')) return false;
+    try {
+      const style = window.getComputedStyle(el);
+      if (
+        style.display === "none" ||
+        style.visibility === "hidden" ||
+        style.opacity === "0"
+      ) {
+        return false;
+      }
+      const rect = el.getBoundingClientRect();
+      return rect.width >= minSize && rect.height >= minSize;
+    } catch {
+      return false;
+    }
+  }
+
   function extractThreadId(hrefOrPath) {
     if (!hrefOrPath) return null;
     const m = String(hrefOrPath).match(/\/(?:e2ee\/)?t\/([^/?#]+)/);
-    return m ? m[1] : null;
+    if (!m) return null;
+    const id = m[1].trim();
+    if (!id || NON_THREAD_IDS.has(id.toLowerCase())) return null;
+    return id;
   }
 
   function getCurrentThreadIdFromUrl() {
@@ -59,6 +109,8 @@ window.MGM_BRIDGE = (() => {
   }
 
   function isElementUnreadBlueDot(el) {
+    // Messenger unread dots are always empty leaf spans/divs - skip non-empty nodes with zero reflow
+    if (el.childElementCount !== 0 || el.firstChild) return false;
     try {
       const rect = el.getBoundingClientRect();
       if (rect.width < 5 || rect.width > 16 || rect.height < 5 || rect.height > 16) {
@@ -78,45 +130,139 @@ window.MGM_BRIDGE = (() => {
     }
   }
 
-  function getConversations() {
-    const anchors = Array.from(document.querySelectorAll('a[href*="/t/"]')).filter(
-      isOutsideOverlay
+  function isSidebarContainer(el) {
+    if (!el || el.nodeType !== Node.ELEMENT_NODE) return false;
+    const aria = (el.getAttribute("aria-label") || "").trim();
+    if (aria && SIDEBAR_GRID_LABEL_REGEX.test(aria)) return true;
+    // A message grid with explicit conversation/message label is NOT a sidebar
+    if (aria && MSG_GRID_LABEL_REGEX.test(aria)) return false;
+    // If it contains a composer, it's not strictly a sidebar list
+    if (el.querySelector('[role="textbox"][contenteditable="true"]')) return false;
+    const links = el.querySelectorAll('a[href*="/t/"]');
+    if (links.length < 2) return false;
+    const ids = new Set();
+    for (const a of links) {
+      const id = extractThreadId(a.getAttribute("href"));
+      if (id) ids.add(id);
+      if (ids.size >= 2) return true;
+    }
+    return false;
+  }
+
+  function extractAnchorParts(a) {
+    const rawParts = [];
+    const spans = a.querySelectorAll('span[dir="auto"], span');
+    for (const sp of spans) {
+      if (sp.children.length > 0 && !sp.querySelector("img")) continue;
+      const txt = extractTextWithEmoji(sp);
+      if (!txt) continue;
+      if (txt === "·" || txt === "•" || txt === "-" || txt === "\u2014") continue;
+      if (/^(?:active now|đang hoạt động|active \d+)/i.test(txt)) continue;
+      if (rawParts.length && rawParts[rawParts.length - 1] === txt) continue;
+      rawParts.push(txt);
+    }
+
+    const cleanParts = [];
+    for (const p of rawParts) {
+      if (!cleanParts.includes(p)) cleanParts.push(p);
+    }
+
+    let avatar = "";
+    const imgs = a.querySelectorAll("img");
+    for (const img of imgs) {
+      let w = img.width || img.naturalWidth || 0;
+      if (!w) {
+        w = img.getBoundingClientRect().width || 0;
+      }
+      if (w >= 24 && img.src) {
+        avatar = img.src;
+        break;
+      }
+    }
+
+    return { cleanParts, avatar };
+  }
+
+  function inspectConversationAnchor(a, threadPane) {
+    if (!isOutsideOverlay(a)) return null;
+    if (a.closest('[aria-hidden="true"], [hidden]')) return null;
+    // Never treat Facebook top navigation bar links as conversations
+    if (a.closest('[role="banner"]')) return null;
+
+    const href = a.getAttribute("href") || "";
+    const id = extractThreadId(href);
+    if (!id) return null;
+
+    // Skip links inside the active thread pane (unless threadPane wraps the sidebar too)
+    if (threadPane && threadPane.contains(a)) {
+      const gridOrNav = a.closest('[role="grid"], [role="list"], [role="navigation"]');
+      if (!gridOrNav || !isSidebarContainer(gridOrNav)) {
+        return null;
+      }
+    }
+
+    const ariaLabel = (a.getAttribute("aria-label") || "").trim();
+    const { cleanParts, avatar } = extractAnchorParts(a);
+    const nonNumericParts = cleanParts.filter(
+      (p) => !/^\d+\+?$/.test(p) && !NAV_LINK_LABEL_REGEX.test(p)
     );
+    const inListRow = Boolean(
+      a.closest('[role="row"], [role="gridcell"], [role="listitem"]')
+    );
+
+    // Exclude left-rail navigation tab buttons such as
+    // "Đoạn chat - 6 tin nhắn chưa đọc" or "Chats - 6 unread messages"
+    if (NAV_LINK_LABEL_REGEX.test(ariaLabel)) {
+      if (!inListRow && !avatar) return null;
+      if (nonNumericParts.length === 0 && !avatar) return null;
+    }
+
+    // Exclude pure icon/badge nav links that have neither text name nor avatar
+    if (nonNumericParts.length === 0 && !avatar) {
+      return null;
+    }
+
+    // Exclude tiny icon buttons in a left navigation rail outside the chat grid
+    if (!inListRow && !avatar) {
+      try {
+        const rect = a.getBoundingClientRect();
+        if (rect.width > 0 && rect.width < 100 && rect.height > 0 && rect.height < 72) {
+          return null;
+        }
+      } catch {
+        // ignore
+      }
+    }
+
+    return { a, id, href, ariaLabel, cleanParts, avatar };
+  }
+
+  function getConversationEntries(cachedMain) {
+    const threadPane = cachedMain !== undefined ? cachedMain : findMainElement();
+    const anchors = document.querySelectorAll('a[href*="/t/"]');
+    const entries = [];
+    for (let i = 0; i < anchors.length; i++) {
+      const entry = inspectConversationAnchor(anchors[i], threadPane);
+      if (entry) entries.push(entry);
+    }
+    return entries;
+  }
+
+  function getConversations(cachedMain) {
+    const entries = getConversationEntries(cachedMain);
 
     const seen = new Set();
     const list = [];
     const currentUrlId = getCurrentThreadIdFromUrl();
 
-    for (const a of anchors) {
-      const href = a.getAttribute("href") || "";
-      const id = extractThreadId(href);
+    for (const entry of entries) {
+      const { a, id, href, ariaLabel, cleanParts, avatar } = entry;
       if (!id || seen.has(id)) continue;
-
-      // Skip links inside [role="main"] (e.g., profile links or shared thread links)
-      if (a.closest('[role="main"]')) continue;
 
       seen.add(id);
 
-      // Extract distinct text pieces
-      const rawParts = [];
-      const spans = a.querySelectorAll('span[dir="auto"], span');
-      for (const sp of spans) {
-        if (sp.children.length > 0 && !sp.querySelector("img")) continue;
-        const txt = extractTextWithEmoji(sp);
-        if (!txt) continue;
-        if (txt === "·" || txt === "•" || txt === "-" || txt === "—") continue;
-        if (/^(?:active now|đang hoạt động|active \d+)/i.test(txt)) continue;
-        if (rawParts.length && rawParts[rawParts.length - 1] === txt) continue;
-        rawParts.push(txt);
-      }
-
-      // Deduplicate substring overlap caused by nested spans
-      const cleanParts = [];
-      for (const p of rawParts) {
-        if (!cleanParts.includes(p)) cleanParts.push(p);
-      }
-
-      const name = cleanParts[0] || a.getAttribute("aria-label") || `User ${id.slice(-4)}`;
+      const safeAria = NAV_LINK_LABEL_REGEX.test(ariaLabel) ? "" : ariaLabel;
+      const name = cleanParts[0] || safeAria || `User ${id.slice(-4)}`;
       let time = "";
       let snippet = "";
 
@@ -150,7 +296,7 @@ window.MGM_BRIDGE = (() => {
       let unread = false;
       const rowContainer = a.closest('[role="row"], [role="listitem"]') || a;
       const ariaAll = [
-        a.getAttribute("aria-label") || "",
+        ariaLabel,
         rowContainer.getAttribute("aria-label") || ""
       ].join(" ");
 
@@ -167,7 +313,8 @@ window.MGM_BRIDGE = (() => {
 
       if (!unread) {
         const smallEls = rowContainer.querySelectorAll("span, div");
-        for (let i = 0; i < Math.min(smallEls.length, 40); i++) {
+        const limit = Math.min(smallEls.length, 40);
+        for (let i = 0; i < limit; i++) {
           if (isElementUnreadBlueDot(smallEls[i])) {
             unread = true;
             break;
@@ -176,22 +323,16 @@ window.MGM_BRIDGE = (() => {
       }
 
       if (!unread && snippet) {
-        // Bold snippet strongly indicates unread in Messenger
+        // Bold snippet strongly indicates unread in Messenger (match the actual snippet span, not name)
         const candidateSpans = a.querySelectorAll('span[dir="auto"]');
-        if (candidateSpans.length >= 2) {
-          const fw = parseInt(window.getComputedStyle(candidateSpans[1]).fontWeight, 10);
-          if (fw >= 600) unread = true;
-        }
-      }
-
-      // Avatar URL
-      let avatar = "";
-      const imgs = a.querySelectorAll("img");
-      for (const img of imgs) {
-        const w = img.width || img.naturalWidth || 0;
-        if (w >= 24 && img.src) {
-          avatar = img.src;
-          break;
+        for (let i = 0; i < candidateSpans.length; i++) {
+          const sp = candidateSpans[i];
+          const txt = extractTextWithEmoji(sp);
+          if (txt && txt !== name && (txt === snippet || txt.includes(snippet))) {
+            const fw = parseInt(window.getComputedStyle(sp).fontWeight, 10);
+            if (fw >= 600) unread = true;
+            break;
+          }
         }
       }
 
@@ -207,79 +348,342 @@ window.MGM_BRIDGE = (() => {
         time: time || "",
         unread,
         active: Boolean(active),
-        avatar,
-        element: a
+        avatar
       });
     }
 
     return list;
   }
 
-  function findMainElement() {
-    const mains = Array.from(document.querySelectorAll('[role="main"]')).filter(
-      isOutsideOverlay
+  function scoreMainCandidate(el) {
+    let score = 0;
+    const hasComposer = Boolean(
+      el.querySelector('[role="textbox"][contenteditable="true"], div[contenteditable="true"]')
     );
-    return mains[0] || null;
+    if (hasComposer) score += 100;
+
+    const grids = Array.from(
+      el.querySelectorAll(
+        '[role="grid"], [role="feed"], [data-pagelet*="MessageList" i], [data-scope="messages_table"]'
+      )
+    );
+    const hasMsgGrid = grids.some((g) => isOutsideOverlay(g) && !isSidebarContainer(g));
+    if (hasMsgGrid) score += 80;
+
+    // Prefer deeper (inner) [role="main"] over an outer page wrapper
+    let depth = 0;
+    let p = el.parentElement;
+    while (p) {
+      if (p.getAttribute && p.getAttribute("role") === "main") depth += 1;
+      p = p.parentElement;
+    }
+    score += depth * 25;
+
+    // Penalize an outer wrapper that also swallows the sidebar conversation list
+    const hasSidebarInside = Array.from(
+      el.querySelectorAll('[role="grid"], [role="navigation"]')
+    ).some((n) => isOutsideOverlay(n) && isSidebarContainer(n));
+    if (hasSidebarInside) score -= 90;
+
+    return score;
   }
 
-  function getActiveThread(conversations = []) {
-    const main = findMainElement();
+  function findContainerFromAnchorEl(anchorEl) {
+    let cur = anchorEl;
+    let best = anchorEl;
+    while (cur && cur !== document.body && cur !== document.documentElement) {
+      const hasSidebar = Array.from(
+        cur.querySelectorAll('[role="grid"], [role="navigation"]')
+      ).some((n) => isOutsideOverlay(n) && isSidebarContainer(n));
+      if (hasSidebar) break;
+      best = cur;
+      if (
+        cur.querySelector('[role="textbox"][contenteditable="true"]') &&
+        cur.querySelector('[role="grid"], [role="row"], [data-scope="messages_table"], [role="feed"]')
+      ) {
+        return cur;
+      }
+      cur = cur.parentElement;
+    }
+    return best;
+  }
+
+  function findMainElement() {
+    const allMains = Array.from(document.querySelectorAll('[role="main"]')).filter(
+      (el) => isOutsideOverlay(el) && !el.closest('[aria-hidden="true"], [hidden]')
+    );
+
+    if (allMains.length > 0) {
+      const visibleMains = allMains.filter((el) => isElementVisible(el, 80));
+      const pool = visibleMains.length > 0 ? visibleMains : allMains;
+      // Pre-compute scores once per candidate instead of re-scoring inside sort comparator
+      let top = null;
+      let topScore = -Infinity;
+      for (const el of pool) {
+        const sc = scoreMainCandidate(el);
+        if (sc > topScore) {
+          topScore = sc;
+          top = el;
+        }
+      }
+      if (top && topScore > 0) {
+        return top;
+      }
+      // Even if score <= 0 (e.g. thread loading before composer mounts), check fallback grids first
+      const directGrid = findDirectMessageGrid();
+      if (directGrid) return findContainerFromAnchorEl(directGrid);
+      return top || null;
+    }
+
+    // Fallback when Meta DOM does not wrap the active thread in [role="main"]
+    const directGrid = findDirectMessageGrid();
+    if (directGrid) return findContainerFromAnchorEl(directGrid);
+
+    const composers = Array.from(
+      document.querySelectorAll('[role="textbox"][contenteditable="true"]')
+    ).filter((el) => isOutsideOverlay(el) && !el.closest('[aria-hidden="true"], [hidden]'));
+    if (composers.length > 0) {
+      composers.sort((a, b) => b.getBoundingClientRect().top - a.getBoundingClientRect().top);
+      return findContainerFromAnchorEl(composers[0]);
+    }
+
+    return null;
+  }
+
+  function findDirectMessageGrid() {
+    const candidates = Array.from(
+      document.querySelectorAll(
+        '[data-pagelet*="MessageList" i], [data-scope="messages_table"], [role="grid"], [role="feed"]'
+      )
+    ).filter(
+      (el) =>
+        isOutsideOverlay(el) &&
+        !el.closest('[aria-hidden="true"], [hidden]') &&
+        !isSidebarContainer(el)
+    );
+
+    const labeled = candidates.find((el) => {
+      const aria = (el.getAttribute("aria-label") || "").trim();
+      return aria && MSG_GRID_LABEL_REGEX.test(aria);
+    });
+    if (labeled) return labeled;
+
+    const scoped = candidates.find(
+      (el) =>
+        el.matches('[data-pagelet*="MessageList" i], [data-scope="messages_table"]')
+    );
+    if (scoped) return scoped;
+
+    return candidates.find((el) => isElementVisible(el, 120)) || candidates[0] || null;
+  }
+
+  function extractRowsFromContainer(container) {
+    if (!container) return [];
+    const notInSidebar = (el) => {
+      const navOrGrid = el.closest('[role="grid"], [role="navigation"]');
+      return !navOrGrid || navOrGrid === container || !isSidebarContainer(navOrGrid);
+    };
+
+    const validRow = (r) =>
+      isOutsideOverlay(r) &&
+      !r.closest('[aria-hidden="true"], [hidden]') &&
+      !r.querySelector('[contenteditable="true"]') &&
+      notInSidebar(r);
+
+    // 1. Standard Messenger virtualized grid rows (prefer leaf rows so wrappers don't duplicate/mask)
+    const rawRows = Array.from(container.querySelectorAll('[role="row"]')).filter(validRow);
+    if (rawRows.length > 0) {
+      const leafRows = rawRows.filter((r) => !r.querySelector('[role="row"]'));
+      return leafRows.length > 0 ? leafRows : rawRows;
+    }
+
+    // 2. Messenger / Facebook Messages feed articles
+    const articles = Array.from(container.querySelectorAll('[role="article"]')).filter(validRow);
+    if (articles.length > 0) return articles;
+
+    // 3. List items fallback
+    const listItems = Array.from(container.querySelectorAll('[role="listitem"]')).filter(validRow);
+    if (listItems.length > 0) return listItems;
+
+    // 4. data-scope="messages_table" direct children fallback
+    const table = container.matches('[data-scope="messages_table"]')
+      ? container
+      : container.querySelector('[data-scope="messages_table"]');
+    if (table) {
+      const children = Array.from(table.children).filter(validRow);
+      if (children.length > 0) return children;
+    }
+
+    return [];
+  }
+
+  function findMessageContainerAndRows(main) {
+    const candidates = [];
+    const pushUnique = (el) => {
+      if (
+        el &&
+        isOutsideOverlay(el) &&
+        !el.closest('[aria-hidden="true"], [hidden]') &&
+        !candidates.includes(el)
+      ) {
+        candidates.push(el);
+      }
+    };
+
+    if (main) {
+      const grids = Array.from(main.querySelectorAll('[role="grid"]')).filter(
+        (g) => isOutsideOverlay(g) && !isSidebarContainer(g)
+      );
+      for (const g of grids) {
+        const aria = (g.getAttribute("aria-label") || "").trim();
+        if (aria && MSG_GRID_LABEL_REGEX.test(aria)) pushUnique(g);
+      }
+      for (const el of main.querySelectorAll(
+        '[data-pagelet*="MessageList" i], [data-scope="messages_table"]'
+      )) {
+        if (!isSidebarContainer(el)) pushUnique(el);
+      }
+      for (const g of grids) pushUnique(g);
+      for (const el of main.querySelectorAll('[role="feed"]')) {
+        if (!isSidebarContainer(el)) pushUnique(el);
+      }
+      for (const el of main.querySelectorAll('[role="log"]')) {
+        if (!isSidebarContainer(el)) pushUnique(el);
+      }
+      pushUnique(main);
+    }
+
+    for (const candidate of candidates) {
+      const rows = extractRowsFromContainer(candidate);
+      if (rows.length > 0) {
+        return { msgGrid: candidate, rows };
+      }
+    }
+
+    // Document-level fallback ONLY when [role="main"] yielded 0 rows
+    const directGrid = findDirectMessageGrid();
+    if (directGrid && !candidates.includes(directGrid)) {
+      const rows = extractRowsFromContainer(directGrid);
+      if (rows.length > 0) {
+        return { msgGrid: directGrid, rows };
+      }
+      return { msgGrid: directGrid, rows: [] };
+    }
+
+    return { msgGrid: candidates[0] || main || null, rows: [] };
+  }
+
+  function hasBlockingMessengerDialog(main) {
+    const dialogs = Array.from(
+      document.querySelectorAll('[role="dialog"], [role="alertdialog"]')
+    ).filter((d) => isOutsideOverlay(d) && isElementVisible(d, 80));
+
+    for (const dialog of dialogs) {
+      if (
+        dialog.querySelector(
+          'input[type="password"], input[inputmode="numeric"], input[autocomplete="one-time-code"]'
+        )
+      ) {
+        return true;
+      }
+      const txt = (dialog.textContent || "").slice(0, 600);
+      if (BLOCKING_DIALOG_REGEX.test(txt)) {
+        return true;
+      }
+    }
+
+    if (main) {
+      const pinInput = main.querySelector(
+        'input[type="password"], input[inputmode="numeric"], input[autocomplete="one-time-code"]'
+      );
+      if (pinInput && isOutsideOverlay(pinInput) && isElementVisible(pinInput, 10)) {
+        return true;
+      }
+    }
+
+    return false;
+  }
+
+  function detectThreadStatus(main, rows, messages) {
+    if (messages.length > 0) return "ready";
+    if (hasBlockingMessengerDialog(main)) return "blocked_dialog";
+
+    const composer = findComposer(main);
+    if (main && composer) {
+      const mainText = (main.textContent || "").slice(0, 1200);
+      if (rows.length <= 3 && EMPTY_THREAD_HINT_REGEX.test(mainText)) {
+        return "empty_thread";
+      }
+    }
+
+    if (!getCurrentThreadIdFromUrl() && !composer) {
+      return "no_selection";
+    }
+
+    return "loading";
+  }
+
+  function getActiveThread(conversations = [], cachedMain) {
+    const main = cachedMain !== undefined ? cachedMain : findMainElement();
     const urlId = getCurrentThreadIdFromUrl();
     const activeConv =
       conversations.find((c) => c.id === urlId) ||
       conversations.find((c) => c.active) ||
       null;
 
-    if (!main) {
+    const { msgGrid, rows } = findMessageContainerAndRows(main);
+
+    if (!main && rows.length === 0) {
       return {
         id: urlId || (activeConv && activeConv.id) || null,
         name: (activeConv && activeConv.name) || "",
         avatar: (activeConv && activeConv.avatar) || "",
-        messages: []
+        messages: [],
+        status: detectThreadStatus(null, [], [])
       };
     }
 
-    // Thread display name from header or active conversation
+    // Thread display name from active conversation or header
     let threadName = (activeConv && activeConv.name) || "";
-    if (!threadName) {
-      const heading = main.querySelector("h1, h2, h3");
-      if (heading) {
-        threadName = extractTextWithEmoji(heading);
+    if (!threadName && main) {
+      const headings = Array.from(main.querySelectorAll("h1, h2, h3")).filter(isOutsideOverlay);
+      for (const h of headings) {
+        const txt = extractTextWithEmoji(h);
+        if (txt && !NAV_LINK_LABEL_REGEX.test(txt)) {
+          threadName = txt;
+          break;
+        }
       }
     }
 
-    const mainRect = main.getBoundingClientRect();
+    const layoutRef = main || msgGrid || document.body;
+    const mainRect = layoutRef.getBoundingClientRect();
     const mainCenter = mainRect.left + mainRect.width / 2;
-
-    // Locate message rows inside [role="main"]
-    const msgGrid =
-      main.querySelector('[role="grid"][aria-label*="Message" i]') ||
-      main.querySelector('[role="grid"][aria-label*="Tin nhắn" i]') ||
-      main.querySelector('[role="log"]') ||
-      main.querySelector('[role="grid"]') ||
-      main;
-
-    const rows = Array.from(msgGrid.querySelectorAll('[role="row"]')).filter(
-      (r) => isOutsideOverlay(r) && !r.querySelector('[contenteditable="true"]')
-    );
 
     const messages = [];
     let currentTimeDivider = "";
 
     for (let idx = 0; idx < rows.length; idx++) {
       const row = rows[idx];
-      const rowTextRaw = (row.innerText || "").trim();
 
       // Check for images/videos/audio/files first
       const attachments = [];
-      const imgs = Array.from(row.querySelectorAll("img"));
+      const imgs = row.querySelectorAll("img");
       let rowSenderAvatar = "";
       let rowSenderFromAlt = "";
 
-      for (const img of imgs) {
-        const rect = img.getBoundingClientRect();
-        const w = rect.width || img.width || img.naturalWidth || 0;
-        const h = rect.height || img.height || img.naturalHeight || 0;
+      const seenImgSrcs = new Set();
+
+      for (let i = 0; i < imgs.length; i++) {
+        const img = imgs[i];
+        let w = img.width || img.naturalWidth || 0;
+        let h = img.height || img.naturalHeight || 0;
+        let rect = null;
+        if (!w || !h) {
+          rect = img.getBoundingClientRect();
+          w = rect.width || w;
+          h = rect.height || h;
+        }
         const alt = (img.getAttribute("alt") || "").trim();
 
         // Tiny emoji inside text (<= 24px)
@@ -287,6 +691,7 @@ window.MGM_BRIDGE = (() => {
 
         // Small sender avatar (24px - 38px) positioned near left side
         if (w >= 24 && w <= 38 && h >= 24 && h <= 38) {
+          if (!rect) rect = img.getBoundingClientRect();
           if (rect.left < mainRect.left + 90) {
             rowSenderAvatar = img.src;
             if (alt && alt.length > 1 && alt.length < 50 && !/^[\p{Emoji}\s]+$/u.test(alt)) {
@@ -297,7 +702,8 @@ window.MGM_BRIDGE = (() => {
         }
 
         // Actual photo / sticker / GIF attachment
-        if (img.src && (w >= 44 || h >= 44 || img.naturalWidth >= 60)) {
+        if (img.src && !seenImgSrcs.has(img.src) && (w >= 44 || h >= 44 || img.naturalWidth >= 60)) {
+          seenImgSrcs.add(img.src);
           attachments.push({
             type: "image",
             src: img.src,
@@ -307,42 +713,90 @@ window.MGM_BRIDGE = (() => {
         }
       }
 
-      for (const video of row.querySelectorAll("video")) {
-        attachments.push({
-          type: "video",
-          src: video.currentSrc || video.src || "",
-          poster: video.poster || "",
-          name: `VID_${1000 + idx}.mp4`
-        });
-      }
-
-      for (const audio of row.querySelectorAll("audio")) {
-        attachments.push({
-          type: "audio",
-          src: audio.currentSrc || audio.src || "",
-          name: `Voice_${1000 + idx}.mp3`
-        });
-      }
-
-      for (const fileLink of row.querySelectorAll('a[download], a[href*="fbcdn.net"]')) {
-        const label = extractTextWithEmoji(fileLink);
-        if (label && label.length < 120 && !fileLink.querySelector("img")) {
+      // Detect CSS background-image stickers rendered on [role="img"] without <img>
+      const roleImgs = row.querySelectorAll('[role="img"]');
+      for (let i = 0; i < roleImgs.length; i++) {
+        const el = roleImgs[i];
+        if (el.tagName === "IMG" || el.querySelector("img")) continue;
+        const rect = el.getBoundingClientRect();
+        if (rect.width < 44 && rect.height < 44) continue;
+        const bg = window.getComputedStyle(el).backgroundImage || "";
+        const m = bg.match(/url\(["']?([^"')]+)["']?\)/);
+        if (m && m[1] && /^(?:https?:|data:|blob:)/i.test(m[1]) && !seenImgSrcs.has(m[1])) {
+          seenImgSrcs.add(m[1]);
           attachments.push({
-            type: "file",
-            href: fileLink.href,
-            name: label
+            type: "image",
+            src: m[1],
+            name: `Sticker_${1000 + idx}_${attachments.length + 1}.png`,
+            alt: (el.getAttribute("aria-label") || "Sticker").trim()
           });
         }
       }
 
-      // Extract text nodes inside [dir="auto"]
+      const mediaNodes = row.querySelectorAll('video, audio, a[download], a[href*="fbcdn.net"]');
+      for (let i = 0; i < mediaNodes.length; i++) {
+        const node = mediaNodes[i];
+        const tag = node.tagName;
+        if (tag === "VIDEO") {
+          attachments.push({
+            type: "video",
+            src: node.currentSrc || node.src || "",
+            poster: node.poster || "",
+            name: `VID_${1000 + idx}.mp4`
+          });
+        } else if (tag === "AUDIO") {
+          attachments.push({
+            type: "audio",
+            src: node.currentSrc || node.src || "",
+            name: `Voice_${1000 + idx}.mp3`
+          });
+        } else if (tag === "A") {
+          const label = extractTextWithEmoji(node);
+          if (label && label.length < 120 && !node.querySelector("img")) {
+            attachments.push({
+              type: "file",
+              href: node.href,
+              name: label
+            });
+          }
+        }
+      }
+
+      // Extract text nodes inside [dir="auto"] (scoped STRICTLY inside this row)
       const dirAutoEls = Array.from(row.querySelectorAll('[dir="auto"]'));
+      if (dirAutoEls.length === 0 && row.matches('[dir="auto"]')) {
+        dirAutoEls.push(row);
+      }
+
       const textParts = [];
+      const capturedDirEls = new Set();
       let primaryBubbleEl = null;
 
       for (const el of dirAutoEls) {
-        // Skip nested [dir="auto"] if parent already captured
-        if (el.parentElement && el.parentElement.closest('[dir="auto"]')) continue;
+        if (el.closest('[aria-hidden="true"]')) continue;
+
+        // Skip nested [dir="auto"] ONLY if a strict ancestor inside this row was already captured
+        let ancestor = el.parentElement;
+        let alreadyCaptured = false;
+        while (ancestor && ancestor !== row) {
+          if (capturedDirEls.has(ancestor)) {
+            alreadyCaptured = true;
+            break;
+          }
+          ancestor = ancestor.parentElement;
+        }
+        if (alreadyCaptured) continue;
+
+        // Skip wrapper divs that have no direct text/img and only wrap block [dir="auto"] children
+        const hasDirectContent = Array.from(el.childNodes).some(
+          (n) =>
+            (n.nodeType === Node.TEXT_NODE && (n.nodeValue || "").trim().length > 0) ||
+            (n.nodeType === Node.ELEMENT_NODE && n.tagName === "IMG")
+        );
+        if (!hasDirectContent && el.querySelector('div[dir="auto"], p[dir="auto"]')) {
+          continue;
+        }
+
         const txt = extractTextWithEmoji(el);
         if (!txt) continue;
         if (IGNORE_LABELS_REGEX.test(txt)) continue;
@@ -351,23 +805,50 @@ window.MGM_BRIDGE = (() => {
           // Keep standalone emoji messages if it's the only text in the row
           if (dirAutoEls.length > 1) continue;
         }
+        capturedDirEls.add(el);
         textParts.push({ text: txt, el });
         if (!primaryBubbleEl) primaryBubbleEl = el;
       }
 
-      // Detect standalone date/time divider rows
+      // Fallback text extraction when Meta renders bubbles with dir="ltr"/dir="rtl"/presentation instead of dir="auto"
+      if (textParts.length === 0 && attachments.length === 0) {
+        const altTextEls = Array.from(
+          row.querySelectorAll('[dir="ltr"], [dir="rtl"], [role="presentation"]')
+        );
+        const seenFallback = new Set();
+        for (const el of altTextEls) {
+          if (el.closest('[aria-hidden="true"], button, [role="tooltip"], [role="menu"]')) continue;
+          if (el.querySelector('[dir="ltr"], [dir="rtl"], [role="presentation"]')) continue;
+          const txt = extractTextWithEmoji(el);
+          if (!txt || seenFallback.has(txt) || IGNORE_LABELS_REGEX.test(txt)) continue;
+          seenFallback.add(txt);
+          textParts.push({ text: txt, el });
+          if (!primaryBubbleEl) primaryBubbleEl = el;
+        }
+      }
+
+      // Detect standalone date/time divider rows (avoid reflow unless needed)
       if (attachments.length === 0 && textParts.length <= 1) {
-        const candidate = textParts[0] ? textParts[0].text : rowTextRaw;
+        const candidate = textParts[0]
+          ? textParts[0].text
+          : (row.textContent || "").trim();
         if (
           candidate &&
           candidate.length <= 36 &&
           (DATE_DIVIDER_REGEX.test(candidate) || TIME_REGEX.test(candidate))
         ) {
-          // Verify centered or header-like divider
+          const isExplicitBreak = Boolean(
+            row.querySelector("h4, h5, span[data-scope='date_break']")
+          );
+          if (isExplicitBreak) {
+            currentTimeDivider = candidate;
+            continue;
+          }
           const rEl = textParts[0] ? textParts[0].el : row;
           const rRect = rEl.getBoundingClientRect();
-          const centered = Math.abs(rRect.left + rRect.width / 2 - mainCenter) < 65;
-          if (centered || row.querySelector("h4, h5, span[data-scope='date_break']")) {
+          const centered =
+            mainRect.width > 100 && Math.abs(rRect.left + rRect.width / 2 - mainCenter) < 65;
+          if (centered) {
             currentTimeDivider = candidate;
             continue;
           }
@@ -378,16 +859,18 @@ window.MGM_BRIDGE = (() => {
 
       // Determine outgoing (isMine) vs incoming
       let isMine = false;
-      const headingsAndAria = Array.from(
-        row.querySelectorAll("h4, h5, span, [aria-label]")
-      )
-        .slice(0, 12)
-        .map((n) => (n.textContent || "") + " " + (n.getAttribute("aria-label") || ""))
-        .join(" ");
-
-      if (OUTGOING_MARKER_REGEX.test(headingsAndAria)) {
-        isMine = true;
-      } else {
+      const metaNodes = row.querySelectorAll("h4, h5, span, [aria-label]");
+      const metaLimit = Math.min(metaNodes.length, 12);
+      for (let i = 0; i < metaLimit; i++) {
+        const n = metaNodes[i];
+        const tc = n.textContent || "";
+        const al = n.getAttribute("aria-label") || "";
+        if (OUTGOING_MARKER_REGEX.test(tc) || OUTGOING_MARKER_REGEX.test(al)) {
+          isMine = true;
+          break;
+        }
+      }
+      if (!isMine) {
         const probeEl =
           primaryBubbleEl ||
           row.querySelector("img[src]") ||
@@ -429,8 +912,12 @@ window.MGM_BRIDGE = (() => {
         ? "__ME__"
         : rowSenderFromAlt || threadName || "Contact";
 
+      const keySeed = bodyText
+        ? bodyText.slice(0, 12)
+        : (attachments[0] && (attachments[0].src || attachments[0].name || "").slice(-12)) || "att";
+
       messages.push({
-        id: `m_${idx}_${bodyText.slice(0, 12)}`,
+        id: `m_${idx}_${keySeed}`,
         isMine,
         senderName,
         senderAvatar: isMine ? "" : rowSenderAvatar || (activeConv && activeConv.avatar) || "",
@@ -445,56 +932,130 @@ window.MGM_BRIDGE = (() => {
       id: urlId || (activeConv && activeConv.id) || null,
       name: threadName || "Inbox",
       avatar: (activeConv && activeConv.avatar) || "",
-      messages
+      messages,
+      status: detectThreadStatus(main, rows, messages)
     };
   }
 
   function openConversation(threadId) {
     if (!threadId) return false;
-    const anchors = Array.from(document.querySelectorAll('a[href*="/t/"]')).filter(
-      (a) => isOutsideOverlay(a) && !a.closest('[role="main"]')
-    );
-    for (const a of anchors) {
-      if (extractThreadId(a.getAttribute("href")) === threadId) {
-        a.click();
+    const entries = getConversationEntries();
+    for (const entry of entries) {
+      if (entry.id === threadId) {
+        entry.a.click();
         return true;
       }
     }
     return false;
   }
 
-  function findComposer() {
-    const main = findMainElement() || document;
+  function getDebugInfo() {
+    const main = findMainElement();
+    const { msgGrid, rows } = findMessageContainerAndRows(main);
+    return {
+      url: window.location.href,
+      urlThreadId: getCurrentThreadIdFromUrl(),
+      allMains: document.querySelectorAll('[role="main"]').length,
+      hasMain: Boolean(main),
+      hasMsgGrid: Boolean(msgGrid),
+      msgGridRole: msgGrid ? msgGrid.getAttribute("role") : null,
+      msgGridAria: msgGrid ? msgGrid.getAttribute("aria-label") : null,
+      rowCount: rows.length,
+      conversationCount: getConversationEntries(main).length,
+      hasComposer: Boolean(findComposer(main)),
+      hasBlockingDialog: hasBlockingMessengerDialog(main)
+    };
+  }
+
+  function findComposer(rootOverride = null) {
+    const main = rootOverride || findMainElement() || document;
     const candidates = Array.from(
       main.querySelectorAll('[role="textbox"][contenteditable="true"], div[contenteditable="true"]')
-    ).filter(isOutsideOverlay);
+    ).filter((el) => isOutsideOverlay(el) && !el.closest('[aria-hidden="true"], [hidden]'));
     // Prefer the one near the bottom of the screen (the message input, not search)
     candidates.sort((a, b) => b.getBoundingClientRect().top - a.getBoundingClientRect().top);
     return candidates[0] || null;
   }
 
-  function findSendButton() {
-    const main = findMainElement() || document;
+  const LIKE_BUTTON_REGEX = /(?:send a like|gửi lượt thích|thumbs up|thích)/i;
+
+  function findSendButton(rootOverride = null) {
+    const main = rootOverride || findMainElement() || document;
     const selectors = [
       '[aria-label="Press enter to send"]',
       '[aria-label="Send"]',
       '[aria-label="Nhấn Enter để gửi"]',
       '[aria-label="Gửi"]',
       '[aria-label*="Press enter to send" i]',
-      '[aria-label*="Nhấn Enter để gửi" i]'
+      '[aria-label*="Nhấn Enter để gửi" i]',
+      '[aria-label="Enviar"]',
+      '[aria-label="Envoyer"]',
+      '[aria-label="Senden"]',
+      '[aria-label="送信"]',
+      '[aria-label="보내기"]',
+      '[aria-label="发送"]'
     ];
     for (const sel of selectors) {
-      const btn = Array.from(main.querySelectorAll(sel)).find(isOutsideOverlay);
+      const nodes = main.querySelectorAll(sel);
+      for (let i = 0; i < nodes.length; i++) {
+        const btn = nodes[i];
+        if (!isOutsideOverlay(btn) || btn.closest('[aria-hidden="true"], [hidden]')) continue;
+        const label = btn.getAttribute("aria-label") || "";
+        if (LIKE_BUTTON_REGEX.test(label)) continue;
+        return btn;
+      }
+    }
+    return null;
+  }
+
+  function dispatchEnterKey(editor, shiftKey = false) {
+    editor.focus();
+    const opts = {
+      key: "Enter",
+      code: "Enter",
+      keyCode: 13,
+      which: 13,
+      shiftKey,
+      bubbles: true,
+      cancelable: true
+    };
+    editor.dispatchEvent(new KeyboardEvent("keydown", opts));
+    editor.dispatchEvent(new KeyboardEvent("keypress", opts));
+    editor.dispatchEvent(new KeyboardEvent("keyup", opts));
+  }
+
+  function dispatchSyntheticPaste(editor, text) {
+    try {
+      const dt = new DataTransfer();
+      dt.setData("text/plain", text);
+      const pasteEvt = new ClipboardEvent("paste", {
+        clipboardData: dt,
+        bubbles: true,
+        cancelable: true
+      });
+      editor.dispatchEvent(pasteEvt);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  async function waitForSendButton(main, timeoutMs = 240) {
+    const start = Date.now();
+    while (Date.now() - start <= timeoutMs) {
+      const btn = findSendButton(main);
       if (btn) return btn;
+      await new Promise((r) => setTimeout(r, 30));
     }
     return null;
   }
 
   async function sendMessage(rawText) {
-    const text = String(rawText || "").trim();
+    const text = String(rawText || "").replace(/\r\n/g, "\n").trim();
     if (!text) return false;
 
-    const editor = findComposer();
+    const main = findMainElement() || document;
+    const editor = findComposer(main);
     if (!editor) return false;
 
     editor.focus();
@@ -511,29 +1072,49 @@ window.MGM_BRIDGE = (() => {
       // ignore
     }
 
-    // Method 1: execCommand insertText (works reliably with Meta's Lexical editor)
+    const isMultiline = text.includes("\n");
     let inserted = false;
-    try {
-      inserted = document.execCommand("insertText", false, text);
-    } catch {
-      inserted = false;
+
+    if (isMultiline) {
+      // Paste preserves newlines cleanly in Meta's Lexical editor
+      dispatchSyntheticPaste(editor, text);
+      await new Promise((r) => setTimeout(r, 40));
+      inserted = Boolean((editor.textContent || "").trim());
+
+      // Line-by-line fallback using Shift+Enter between lines
+      if (!inserted) {
+        const lines = text.split("\n");
+        for (let i = 0; i < lines.length; i++) {
+          try {
+            if (lines[i]) document.execCommand("insertText", false, lines[i]);
+          } catch {
+            // ignore
+          }
+          if (i < lines.length - 1) {
+            dispatchEnterKey(editor, true);
+          }
+        }
+        await new Promise((r) => setTimeout(r, 40));
+        inserted = Boolean((editor.textContent || "").trim());
+      }
+    } else {
+      // Single-line: execCommand insertText works reliably with Lexical
+      try {
+        inserted = document.execCommand("insertText", false, text);
+      } catch {
+        inserted = false;
+      }
+      await new Promise((r) => setTimeout(r, 35));
+
+      if (!inserted || !(editor.textContent || "").trim()) {
+        dispatchSyntheticPaste(editor, text);
+        await new Promise((r) => setTimeout(r, 45));
+      }
     }
 
-    await new Promise((r) => setTimeout(r, 35));
-
-    // Method 2: Synthetic ClipboardEvent paste fallback for Lexical
-    if (!inserted || !(editor.textContent || "").trim()) {
+    // Final InputEvent fallback if composer is still empty
+    if (!(editor.textContent || "").trim()) {
       try {
-        const dt = new DataTransfer();
-        dt.setData("text/plain", text);
-        const pasteEvt = new ClipboardEvent("paste", {
-          clipboardData: dt,
-          bubbles: true,
-          cancelable: true
-        });
-        editor.dispatchEvent(pasteEvt);
-      } catch {
-        // Final fallback: InputEvent
         editor.dispatchEvent(
           new InputEvent("beforeinput", {
             inputType: "insertText",
@@ -542,41 +1123,60 @@ window.MGM_BRIDGE = (() => {
             cancelable: true
           })
         );
+      } catch {
+        // ignore
       }
-      await new Promise((r) => setTimeout(r, 50));
+      await new Promise((r) => setTimeout(r, 45));
     }
 
-    // Trigger send via Send button first, then Enter key fallback
-    const sendBtn = findSendButton();
+    // If editor never accepted the text (e.g. disconnected composer), fail cleanly so caller keeps draft
+    if (!(editor.textContent || "").trim() && !inserted) {
+      return false;
+    }
+
+    // Wait briefly for Meta to swap Like -> Send button after text enters Lexical
+    const sendBtn = await waitForSendButton(main, 210);
     if (sendBtn) {
       sendBtn.click();
     }
 
-    await new Promise((r) => setTimeout(r, 45));
+    await new Promise((r) => setTimeout(r, 60));
 
     if ((editor.textContent || "").trim()) {
-      editor.focus();
-      const enterOpts = {
-        key: "Enter",
-        code: "Enter",
-        keyCode: 13,
-        which: 13,
-        bubbles: true,
-        cancelable: true
-      };
-      editor.dispatchEvent(new KeyboardEvent("keydown", enterOpts));
-      editor.dispatchEvent(new KeyboardEvent("keypress", enterOpts));
-      editor.dispatchEvent(new KeyboardEvent("keyup", enterOpts));
+      dispatchEnterKey(editor, false);
+      await new Promise((r) => setTimeout(r, 50));
     }
 
     return true;
   }
 
+  function hasAttachmentPreview(main) {
+    if (!main) return false;
+    if (
+      main.querySelector(
+        '[aria-label*="Remove" i], [aria-label*="Gỡ" i], [aria-label*="Xóa tệp" i], [aria-label*="Delete attachment" i]'
+      )
+    ) {
+      return true;
+    }
+    const imgs = main.querySelectorAll('img[src^="blob:"]');
+    for (let i = 0; i < imgs.length; i++) {
+      if (isOutsideOverlay(imgs[i]) && isElementVisible(imgs[i], 20)) return true;
+    }
+    return false;
+  }
+
   async function uploadFiles(fileList) {
     const main = findMainElement() || document;
     const inputs = Array.from(main.querySelectorAll('input[type="file"]')).filter(
-      isOutsideOverlay
+      (el) => isOutsideOverlay(el) && !el.closest('[aria-hidden="true"]')
     );
+    // Prefer multi-file / general attachment input over avatar-only inputs
+    inputs.sort((a, b) => {
+      const score = (inp) =>
+        (inp.multiple ? 2 : 0) + (!inp.accept || inp.accept.includes("*") ? 1 : 0);
+      return score(b) - score(a);
+    });
     const fileInput = inputs[0];
     if (!fileInput) return false;
 
@@ -586,29 +1186,32 @@ window.MGM_BRIDGE = (() => {
         for (const f of fileList) dt.items.add(f);
         fileInput.files = dt.files;
         fileInput.dispatchEvent(new Event("change", { bubbles: true }));
-        // Wait for Messenger to attach preview then send
-        setTimeout(() => {
-          const btn = findSendButton();
-          if (btn) {
-            btn.click();
-          } else {
-            const editor = findComposer();
-            if (editor) {
-              editor.focus();
-              editor.dispatchEvent(
-                new KeyboardEvent("keydown", {
-                  key: "Enter",
-                  code: "Enter",
-                  keyCode: 13,
-                  which: 13,
-                  bubbles: true,
-                  cancelable: true
-                })
-              );
-            }
+        fileInput.dispatchEvent(new Event("input", { bubbles: true }));
+
+        // Poll until Messenger finishes building attachment preview & exposes Send button (up to 6s)
+        const start = Date.now();
+        await new Promise((r) => setTimeout(r, 350));
+        let readyBtn = null;
+        while (Date.now() - start < 6000) {
+          readyBtn = findSendButton(main);
+          if (readyBtn || hasAttachmentPreview(main)) {
+            await new Promise((r) => setTimeout(r, 150));
+            readyBtn = findSendButton(main) || readyBtn;
+            break;
           }
-        }, 600);
-        return true;
+          await new Promise((r) => setTimeout(r, 250));
+        }
+
+        if (readyBtn) {
+          readyBtn.click();
+          return true;
+        }
+        const editor = findComposer(main);
+        if (editor) {
+          dispatchEnterKey(editor, false);
+          return true;
+        }
+        return false;
       } catch {
         fileInput.click();
         return true;
@@ -622,18 +1225,61 @@ window.MGM_BRIDGE = (() => {
   function loadOlderMessages() {
     const main = findMainElement();
     if (!main) return false;
-    const candidates = Array.from(main.querySelectorAll("div")).filter((el) => {
-      if (!isOutsideOverlay(el)) return false;
+    const { msgGrid } = findMessageContainerAndRows(main);
+
+    const candidateSet = new Set();
+    const isScrollable = (el) => {
+      if (!el || !isOutsideOverlay(el) || isSidebarContainer(el)) return false;
       const st = window.getComputedStyle(el);
       return (
         (st.overflowY === "auto" || st.overflowY === "scroll") &&
-        el.scrollHeight > el.clientHeight + 40
+        el.scrollHeight > el.clientHeight + 20
       );
-    });
+    };
+
+    // 1. Walk UP ancestors from msgGrid (Messenger often places overflow-y on a wrapper above role="grid")
+    let up = msgGrid;
+    while (up && up !== document.body && up !== document.documentElement) {
+      if (
+        up !== msgGrid &&
+        Array.from(up.querySelectorAll('[role="grid"], [role="navigation"]')).some(
+          (n) => isOutsideOverlay(n) && isSidebarContainer(n)
+        )
+      ) {
+        break;
+      }
+      if (isScrollable(up)) candidateSet.add(up);
+      up = up.parentElement;
+    }
+
+    // 2. Walk DOWN inside msgGrid (and main if nothing found yet)
+    const roots = msgGrid ? [msgGrid, main] : [main];
+    for (const root of roots) {
+      if (isScrollable(root)) candidateSet.add(root);
+      const divs = root.querySelectorAll("div");
+      for (let i = 0; i < divs.length; i++) {
+        if (isScrollable(divs[i])) candidateSet.add(divs[i]);
+      }
+      if (candidateSet.size > 0) break;
+    }
+
+    const candidates = Array.from(candidateSet);
     candidates.sort((a, b) => b.scrollHeight - a.scrollHeight);
-    if (candidates[0]) {
-      candidates[0].scrollTop = 0;
-      candidates[0].dispatchEvent(new Event("scroll", { bubbles: true }));
+    const scroller = candidates[0];
+    if (scroller) {
+      // Nudge if already at top so Messenger's top IntersectionObserver re-fires
+      if (scroller.scrollTop === 0) {
+        scroller.scrollTop = 2;
+      }
+      scroller.scrollTop = 0;
+      scroller.dispatchEvent(new Event("scroll", { bubbles: true }));
+      try {
+        scroller.dispatchEvent(
+          new WheelEvent("wheel", { deltaY: -300, bubbles: true, cancelable: true })
+        );
+      } catch {
+        // ignore
+      }
       return true;
     }
     return false;
@@ -641,20 +1287,30 @@ window.MGM_BRIDGE = (() => {
 
   function startObserving(onChange) {
     let timer = null;
+    let lastHiddenSync = 0;
+
     const schedule = () => {
       if (timer) return;
+      const delay = document.hidden ? 2000 : 220;
       timer = setTimeout(() => {
         timer = null;
+        if (document.hidden) {
+          const now = Date.now();
+          if (now - lastHiddenSync < 5000) return;
+          lastHiddenSync = now;
+        }
         onChange();
-      }, 140);
+      }, delay);
     };
 
     const observer = new MutationObserver((mutations) => {
-      for (const m of mutations) {
-        if (m.target && isOutsideOverlay(m.target)) {
-          schedule();
-          break;
-        }
+      for (let i = 0; i < mutations.length; i++) {
+        const target = mutations[i].target;
+        if (!target || !isOutsideOverlay(target)) continue;
+        const el = target.nodeType === Node.ELEMENT_NODE ? target : target.parentElement;
+        if (el && el.closest('[role="banner"]')) continue;
+        schedule();
+        break;
       }
     });
 
@@ -664,22 +1320,37 @@ window.MGM_BRIDGE = (() => {
       characterData: true
     });
 
-    const interval = setInterval(onChange, 1800);
+    const interval = setInterval(() => {
+      if (document.hidden) {
+        const now = Date.now();
+        if (now - lastHiddenSync < 8000) return;
+        lastHiddenSync = now;
+      }
+      onChange();
+    }, 3000);
+
+    const onVisibility = () => {
+      if (!document.hidden) onChange();
+    };
+    document.addEventListener("visibilitychange", onVisibility);
 
     return () => {
       observer.disconnect();
       clearInterval(interval);
+      document.removeEventListener("visibilitychange", onVisibility);
       if (timer) clearTimeout(timer);
     };
   }
 
   return {
+    findMainElement,
     getConversations,
     getActiveThread,
     openConversation,
     sendMessage,
     uploadFiles,
     loadOlderMessages,
-    startObserving
+    startObserving,
+    getDebugInfo
   };
 })();

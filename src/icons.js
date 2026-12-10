@@ -1,4 +1,4 @@
-/* Mess2Mail — 100% Exact Live mail.google.com (2026) Assets & Inline Header SVGs */
+/* Mess2Mail - 100% Exact Live mail.google.com (2026) Assets & Inline Header SVGs */
 window.MGM_ICONS = (() => {
   function assetUrl(relPath) {
     if (typeof chrome !== "undefined" && chrome.runtime && chrome.runtime.getURL) {

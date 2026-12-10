@@ -1,4 +1,4 @@
-/* Mess2Mail — Popup Settings Controller */
+/* Mess2Mail - Popup Settings Controller */
 
 const DEFAULT_SETTINGS = globalThis.MGM_DEFAULT_SETTINGS;
 
@@ -18,7 +18,7 @@ function renderStatus(enabled) {
   els.statusPill.classList.toggle("off", !enabled);
   els.statusPill.textContent = enabled
     ? "Đang bật chế độ Gmail (Alt+G để đổi nhanh)"
-    : "Đang tắt — hiển thị Messenger gốc";
+    : "Đang tắt - hiển thị Messenger gốc";
 }
 
 function readFromUI() {
@@ -37,8 +37,16 @@ function readFromUI() {
 function broadcastSettings(settings) {
   chrome.storage.sync.set(settings, () => {
     chrome.tabs.query(
-      { url: ["https://www.messenger.com/*", "https://www.facebook.com/messages*"] },
+      {
+        url: [
+          "https://www.messenger.com/*",
+          "https://messenger.com/*",
+          "https://www.facebook.com/messages*",
+          "https://web.facebook.com/messages*"
+        ]
+      },
       (tabs) => {
+        if (chrome.runtime.lastError || !tabs) return;
         for (const tab of tabs) {
           if (tab.id) {
             chrome.tabs.sendMessage(tab.id, {
@@ -53,7 +61,9 @@ function broadcastSettings(settings) {
 }
 
 chrome.storage.sync.get(DEFAULT_SETTINGS, (items) => {
-  const s = { ...DEFAULT_SETTINGS, ...items };
+  const s = chrome.runtime.lastError
+    ? { ...DEFAULT_SETTINGS }
+    : { ...DEFAULT_SETTINGS, ...items };
   els.enabled.checked = s.enabled;
   els.theme.value = s.theme || "light";
   els.lang.value = s.lang;

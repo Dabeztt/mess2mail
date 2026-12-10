@@ -1,5 +1,5 @@
 /* ============================================================================
-   Mess2Mail — Pixel-Perfect Gmail 2026 Material 3 Renderer (Lean Core Logic)
+   Mess2Mail - Pixel-Perfect Gmail 2026 Material 3 Renderer (Lean Core Logic)
    Keeps 100% authentic Gmail layout & visual chrome; runs clean logic for real
    Messenger chat (Inbox, Search, Starred, Sent, Thread, Reply, Media, Settings).
    ============================================================================ */
@@ -18,7 +18,7 @@ window.MGM_RENDERER = (() => {
     searchQuery: "",
     activeThreadId: null,
     conversations: [],
-    thread: { id: null, name: "", avatar: "", messages: [] },
+    thread: { id: null, name: "", avatar: "", messages: [], status: "loading" },
     selectedIds: new Set(),
     starredIds: new Set(loadJsonArray("mgm_starred")),
     collapsedCardKeys: new Set(),
@@ -26,7 +26,12 @@ window.MGM_RENDERER = (() => {
     settings: { ...globalThis.MGM_DEFAULT_SETTINGS },
     lastInboxSig: "",
     lastThreadSig: "",
-    toastTimer: null
+    toastTimer: null,
+    searchDebounceTimer: null,
+    threadLoadingSince: 0,
+    threadRetried: false,
+    threadRetryTimer: null,
+    threadTimeoutTimer: null
   };
 
   let callbacks = {
@@ -175,7 +180,23 @@ window.MGM_RENDERER = (() => {
     bindShellEvents();
   }
 
+  function clearThreadWatchTimers() {
+    if (state.threadRetryTimer) {
+      clearTimeout(state.threadRetryTimer);
+      state.threadRetryTimer = null;
+    }
+    if (state.threadTimeoutTimer) {
+      clearTimeout(state.threadTimeoutTimer);
+      state.threadTimeoutTimer = null;
+    }
+  }
+
   function unmount() {
+    clearThreadWatchTimers();
+    if (state.searchDebounceTimer) {
+      clearTimeout(state.searchDebounceTimer);
+      state.searchDebounceTimer = null;
+    }
     if (rootEl && rootEl.parentNode) {
       rootEl.parentNode.removeChild(rootEl);
     }
@@ -337,12 +358,16 @@ window.MGM_RENDERER = (() => {
     searchInput.addEventListener("input", (e) => {
       state.searchQuery = e.target.value;
       searchClear.style.display = state.searchQuery ? "inline-flex" : "none";
-      if (state.view !== "inbox") {
-        state.view = "inbox";
-        renderMainCard(true);
-      } else {
-        renderInboxRows(true);
-      }
+      if (state.searchDebounceTimer) clearTimeout(state.searchDebounceTimer);
+      state.searchDebounceTimer = setTimeout(() => {
+        state.searchDebounceTimer = null;
+        if (state.view !== "inbox") {
+          state.view = "inbox";
+          renderMainCard(true);
+        } else {
+          renderInboxRows(true);
+        }
+      }, 80);
     });
 
     searchClear.addEventListener("click", () => {
@@ -385,7 +410,7 @@ window.MGM_RENDERER = (() => {
       const files = e.target.files;
       if (files && files.length > 0) {
         const ok = await callbacks.onUploadFiles(files);
-        if (ok) showToast(t("sentToast"));
+        showToast(ok ? t("sentToast") : t("uploadFailedToast"));
         e.target.value = "";
       }
     });
@@ -406,7 +431,12 @@ window.MGM_RENDERER = (() => {
     if (!rootEl) return;
     const unread = getUnreadCount();
     const inboxCount = rootEl.querySelector("#mgm-inbox-count");
-    if (inboxCount) inboxCount.textContent = unread > 0 ? String(unread) : "";
+    if (inboxCount) {
+      const nextText = unread > 0 ? String(unread) : "";
+      if (inboxCount.textContent !== nextText) {
+        inboxCount.textContent = nextText;
+      }
+    }
   }
 
   function renderMainCard(force = false) {
@@ -436,7 +466,7 @@ window.MGM_RENDERER = (() => {
 
     const unreadTotal = getUnreadCount();
     const firstUnread = state.conversations.find((c) => c.unread);
-    const updatesSub = firstUnread ? `${firstUnread.name} — ${firstUnread.snippet}` : t("tabUpdatesSub");
+    const updatesSub = firstUnread ? `${firstUnread.name} - ${firstUnread.snippet}` : t("tabUpdatesSub");
 
     mainCard.innerHTML = `
       <div class="mgm-toolbar">
@@ -534,6 +564,30 @@ window.MGM_RENDERER = (() => {
       });
     });
 
+    // Single delegated listener for all inbox rows (no per-row listener churn)
+    mainCard.querySelector("#mgm-email-list").addEventListener("click", (e) => {
+      const row = e.target.closest(".mgm-email-row");
+      if (!row) return;
+      const id = row.getAttribute("data-id");
+      const actionBtn = e.target.closest("[data-action]");
+      if (actionBtn) {
+        e.stopPropagation();
+        const action = actionBtn.getAttribute("data-action");
+        if (action === "star") {
+          if (state.starredIds.has(id)) state.starredIds.delete(id);
+          else state.starredIds.add(id);
+          saveSet("mgm_starred", state.starredIds);
+          renderInboxRows(true);
+        } else if (action === "select") {
+          if (state.selectedIds.has(id)) state.selectedIds.delete(id);
+          else state.selectedIds.add(id);
+          renderInboxRows(true);
+        }
+        return;
+      }
+      openThreadView(id);
+    });
+
     state.lastInboxSig = "";
   }
 
@@ -578,7 +632,7 @@ window.MGM_RENDERER = (() => {
     }
     if (updatesSubEl) {
       const firstU = state.conversations.find((c) => c.unread);
-      updatesSubEl.textContent = firstU ? `${firstU.name} — ${firstU.snippet}` : t("tabUpdatesSub");
+      updatesSubEl.textContent = firstU ? `${firstU.name} - ${firstU.snippet}` : t("tabUpdatesSub");
     }
 
     if (filtered.length === 0) {
@@ -623,36 +677,53 @@ window.MGM_RENDERER = (() => {
         `;
       })
       .join("");
+  }
 
-    listEl.querySelectorAll(".mgm-email-row").forEach((row) => {
-      const id = row.getAttribute("data-id");
-      row.addEventListener("click", (e) => {
-        const actionBtn = e.target.closest("[data-action]");
-        if (actionBtn) {
-          e.stopPropagation();
-          const action = actionBtn.getAttribute("data-action");
-          if (action === "star") {
-            if (state.starredIds.has(id)) state.starredIds.delete(id);
-            else state.starredIds.add(id);
-            saveSet("mgm_starred", state.starredIds);
-            renderInboxRows(true);
-          } else if (action === "select") {
-            if (state.selectedIds.has(id)) state.selectedIds.delete(id);
-            else state.selectedIds.add(id);
-            renderInboxRows(true);
-          }
-          return;
-        }
-        openThreadView(id);
-      });
-    });
+  function startThreadWatchTimers(threadId) {
+    clearThreadWatchTimers();
+    state.threadLoadingSince = Date.now();
+    state.threadRetried = false;
+
+    state.threadRetryTimer = setTimeout(() => {
+      state.threadRetryTimer = null;
+      if (
+        state.view === "thread" &&
+        state.activeThreadId === threadId &&
+        (!state.thread.messages || state.thread.messages.length === 0) &&
+        !state.threadRetried
+      ) {
+        state.threadRetried = true;
+        callbacks.onOpenConversation(threadId);
+        callbacks.onRefresh();
+      }
+    }, 2200);
+
+    state.threadTimeoutTimer = setTimeout(() => {
+      state.threadTimeoutTimer = null;
+      if (
+        state.view === "thread" &&
+        state.activeThreadId === threadId &&
+        (!state.thread.messages || state.thread.messages.length === 0)
+      ) {
+        renderThreadMessages(true);
+      }
+    }, 5200);
   }
 
   function openThreadView(threadId) {
+    const existingConv = state.conversations.find((c) => c.id === threadId);
     state.activeThreadId = threadId;
     state.view = "thread";
     state.replyOpen = true;
     state.collapsedCardKeys.clear();
+    state.thread = {
+      id: threadId,
+      name: (existingConv && existingConv.name) || "",
+      avatar: (existingConv && existingConv.avatar) || "",
+      messages: [],
+      status: "loading"
+    };
+    startThreadWatchTimers(threadId);
     callbacks.onOpenConversation(threadId);
     renderMainCard(true);
   }
@@ -774,6 +845,7 @@ window.MGM_RENDERER = (() => {
     `;
 
     mainCard.querySelector("#mgm-back-btn").addEventListener("click", () => {
+      clearThreadWatchTimers();
       state.view = "inbox";
       renderMainCard(true);
     });
@@ -788,8 +860,19 @@ window.MGM_RENDERER = (() => {
       }
     });
 
-    mainCard.querySelector("#mgm-load-older-btn").addEventListener("click", () => {
+    const loadOlderBtn = mainCard.querySelector("#mgm-load-older-btn");
+    loadOlderBtn.addEventListener("click", () => {
+      if (loadOlderBtn.disabled) return;
+      loadOlderBtn.disabled = true;
+      const labelSpan = loadOlderBtn.querySelector("span");
+      if (labelSpan) labelSpan.textContent = t("loadingOlder");
       callbacks.onLoadOlder();
+      setTimeout(() => {
+        if (loadOlderBtn.isConnected) {
+          loadOlderBtn.disabled = false;
+          if (labelSpan) labelSpan.textContent = t("loadOlder");
+        }
+      }, 750);
     });
 
     const openReply = () => {
@@ -804,17 +887,33 @@ window.MGM_RENDERER = (() => {
     mainCard.querySelector("#mgm-open-forward-btn").addEventListener("click", openReply);
 
     const textarea = mainCard.querySelector("#mgm-reply-textarea");
+    const sendBtnEl = mainCard.querySelector("#mgm-reply-send");
+    let isSending = false;
     const doSend = async () => {
+      if (isSending) return;
       const val = textarea.value.trim();
       if (!val) return;
+      isSending = true;
+      if (sendBtnEl) sendBtnEl.disabled = true;
       textarea.value = "";
-      const ok = await callbacks.onSendMessage(val);
-      if (ok) {
-        showToast(t("sentToast"));
-        setTimeout(() => {
-          const scroller = rootEl && rootEl.querySelector("#mgm-thread-scroll");
-          if (scroller) scroller.scrollTop = scroller.scrollHeight;
-        }, 250);
+      try {
+        const ok = await callbacks.onSendMessage(val);
+        if (ok) {
+          showToast(t("sentToast"));
+          setTimeout(() => {
+            const scroller = rootEl && rootEl.querySelector("#mgm-thread-scroll");
+            if (scroller) scroller.scrollTop = scroller.scrollHeight;
+          }, 250);
+        } else {
+          textarea.value = val;
+          showToast(t("sendFailedToast"));
+        }
+      } catch {
+        textarea.value = val;
+        showToast(t("sendFailedToast"));
+      } finally {
+        isSending = false;
+        if (sendBtnEl && sendBtnEl.isConnected) sendBtnEl.disabled = false;
       }
     };
 
@@ -857,6 +956,57 @@ window.MGM_RENDERER = (() => {
       mainCard.querySelector("#mgm-thread-actions").style.display = "flex";
     });
 
+    // Single delegated listener for all thread message cards, attachments & recovery actions
+    mainCard.querySelector("#mgm-thread-messages").addEventListener("click", (e) => {
+      if (e.target.closest("#mgm-retry-thread-btn")) {
+        if (state.activeThreadId) {
+          startThreadWatchTimers(state.activeThreadId);
+          callbacks.onOpenConversation(state.activeThreadId);
+        }
+        callbacks.onRefresh();
+        renderThreadMessages(true);
+        return;
+      }
+
+      if (e.target.closest("#mgm-open-orig-btn")) {
+        callbacks.onToggleExtension();
+        return;
+      }
+
+      const focusReplyBtn = e.target.closest("[data-focus-reply]");
+      if (focusReplyBtn) {
+        e.stopPropagation();
+        state.replyOpen = true;
+        const rb = rootEl && rootEl.querySelector("#mgm-reply-box");
+        const act = rootEl && rootEl.querySelector("#mgm-thread-actions");
+        if (rb) rb.style.display = "block";
+        if (act) act.style.display = "none";
+        const ta = rootEl && rootEl.querySelector("#mgm-reply-textarea");
+        if (ta) {
+          ta.focus();
+          ta.scrollIntoView({ behavior: "smooth", block: "nearest" });
+        }
+        return;
+      }
+
+      const previewEl = e.target.closest("[data-preview-src]");
+      if (previewEl) {
+        openLightbox(
+          previewEl.getAttribute("data-preview-type"),
+          previewEl.getAttribute("data-preview-src")
+        );
+        return;
+      }
+
+      const head = e.target.closest("[data-toggle-card]");
+      if (head && !e.target.closest("button")) {
+        const key = head.getAttribute("data-toggle-card");
+        if (state.collapsedCardKeys.has(key)) state.collapsedCardKeys.delete(key);
+        else state.collapsedCardKeys.add(key);
+        renderThreadMessages(true);
+      }
+    });
+
     state.lastThreadSig = "";
   }
 
@@ -869,10 +1019,46 @@ window.MGM_RENDERER = (() => {
     const conv = getActiveConvObj();
     const msgs = state.thread.messages || [];
 
+    // Keep thread subject and reply recipient synced if conversation info updated
+    const subjectEl = rootEl.querySelector("#mgm-thread-subject");
+    if (subjectEl) {
+      const nextSubject = I18N.getSubjectForConversation(
+        conv,
+        state.settings.lang,
+        state.settings.workSubjects
+      );
+      if (subjectEl.textContent !== nextSubject) {
+        subjectEl.textContent = nextSubject;
+      }
+    }
+    const replyHeaderSpan = rootEl.querySelector(".mgm-reply-header span");
+    if (replyHeaderSpan && conv.name) {
+      const nextEmail = I18N.nameToEmail(conv.name);
+      const nextReplyHtml = `<strong>${escapeHtml(conv.name)}</strong> &lt;${escapeHtml(nextEmail)}&gt;`;
+      if (replyHeaderSpan.innerHTML !== nextReplyHtml) {
+        replyHeaderSpan.innerHTML = nextReplyHtml;
+      }
+    }
+
+    const elapsed = state.threadLoadingSince ? Date.now() - state.threadLoadingSince : 0;
+    let emptyMode = "ready";
+    if (msgs.length === 0) {
+      if (state.thread.status === "blocked_dialog") {
+        emptyMode = "blocked_dialog";
+      } else if (state.thread.status === "empty_thread" && elapsed >= 1500) {
+        emptyMode = "empty_thread";
+      } else if (state.threadLoadingSince > 0 && elapsed >= 5000) {
+        emptyMode = "timed_out";
+      } else {
+        emptyMode = "loading";
+      }
+    }
+
     const sig = JSON.stringify([
       conv.id,
       conv.name,
-      msgs.map((m) => [m.id, m.text, m.attachments.length, m.timeLabel]),
+      emptyMode,
+      msgs.map((m) => [m.id, m.isMine, m.text, m.attachments.length, m.timeLabel]),
       state.settings.stealthAvatar,
       state.settings.stealthMedia,
       state.settings.lang,
@@ -886,6 +1072,24 @@ window.MGM_RENDERER = (() => {
     state.lastThreadSig = sig;
 
     if (msgs.length === 0) {
+      if (emptyMode === "empty_thread") {
+        container.innerHTML = `<div class="mgm-empty-state">${escapeHtml(t("threadEmpty"))}</div>`;
+        return;
+      }
+      if (emptyMode === "blocked_dialog" || emptyMode === "timed_out") {
+        const noticeKey =
+          emptyMode === "blocked_dialog" ? "threadBlockedDialog" : "threadLoadTimeout";
+        container.innerHTML = `
+          <div class="mgm-empty-state mgm-empty-actionable">
+            <p class="mgm-empty-text">${escapeHtml(t(noticeKey))}</p>
+            <div class="mgm-empty-actions">
+              <button type="button" class="mgm-pill-outline-btn" id="mgm-retry-thread-btn">${escapeHtml(t("retryLoad"))}</button>
+              <button type="button" class="mgm-pill-outline-btn mgm-pill-primary" id="mgm-open-orig-btn">${escapeHtml(t("openOriginalShort"))}</button>
+            </div>
+          </div>
+        `;
+        return;
+      }
       container.innerHTML = `<div class="mgm-empty-state">${escapeHtml(t("loadingThread"))}</div>`;
       return;
     }
@@ -928,7 +1132,7 @@ window.MGM_RENDERER = (() => {
           <article class="mgm-msg-card ${isCollapsed ? "collapsed" : ""}" data-card-key="${escapeHtml(card.key)}">
             <div class="mgm-msg-head" data-toggle-card="${escapeHtml(card.key)}">
               <div class="mgm-msg-avatar" style="background:${avatarBg}">
-                ${showPhoto ? `<img src="${escapeHtml(card.senderAvatar)}" alt="" />` : escapeHtml(initial)}
+                ${showPhoto ? `<img src="${escapeHtml(card.senderAvatar)}" alt="" loading="lazy" decoding="async" />` : escapeHtml(initial)}
               </div>
               <div class="mgm-msg-meta">
                 <div class="mgm-msg-sender-line">
@@ -954,41 +1158,6 @@ window.MGM_RENDERER = (() => {
       })
       .join("");
 
-    container.querySelectorAll("[data-toggle-card]").forEach((head) => {
-      head.addEventListener("click", (e) => {
-        if (e.target.closest("button")) return;
-        const key = head.getAttribute("data-toggle-card");
-        if (state.collapsedCardKeys.has(key)) state.collapsedCardKeys.delete(key);
-        else state.collapsedCardKeys.add(key);
-        renderThreadMessages(true);
-      });
-    });
-
-    container.querySelectorAll("[data-focus-reply]").forEach((btn) => {
-      btn.addEventListener("click", (e) => {
-        e.stopPropagation();
-        state.replyOpen = true;
-        const rb = rootEl.querySelector("#mgm-reply-box");
-        const act = rootEl.querySelector("#mgm-thread-actions");
-        if (rb) rb.style.display = "block";
-        if (act) act.style.display = "none";
-        const ta = rootEl.querySelector("#mgm-reply-textarea");
-        if (ta) {
-          ta.focus();
-          ta.scrollIntoView({ behavior: "smooth", block: "nearest" });
-        }
-      });
-    });
-
-    container.querySelectorAll("[data-preview-src]").forEach((el) => {
-      el.addEventListener("click", () => {
-        openLightbox(
-          el.getAttribute("data-preview-type"),
-          el.getAttribute("data-preview-src")
-        );
-      });
-    });
-
     if (isFirstRender || wasNearBottom) {
       scroller.scrollTop = scroller.scrollHeight;
     }
@@ -1001,7 +1170,7 @@ window.MGM_RENDERER = (() => {
       return `<div class="mgm-attachments">${attachments
         .map((att) => {
           if (att.type === "image") {
-            return `<img class="mgm-inline-media" src="${escapeHtml(att.src)}" alt="" data-preview-type="image" data-preview-src="${escapeHtml(att.src)}" />`;
+            return `<img class="mgm-inline-media" src="${escapeHtml(att.src)}" alt="" loading="lazy" decoding="async" data-preview-type="image" data-preview-src="${escapeHtml(att.src)}" />`;
           }
           if (att.type === "video" && att.src) {
             return `<video class="mgm-inline-media" src="${escapeHtml(att.src)}" controls></video>`;
@@ -1149,11 +1318,21 @@ window.MGM_RENDERER = (() => {
       callbacks.onToggleExtension();
     });
 
+    const rebuildShellPreservingDraft = () => {
+      const prevTa = rootEl && rootEl.querySelector("#mgm-reply-textarea");
+      const savedDraft = prevTa ? prevTa.value : "";
+      renderShell();
+      bindShellEvents();
+      if (savedDraft) {
+        const nextTa = rootEl && rootEl.querySelector("#mgm-reply-textarea");
+        if (nextTa) nextTa.value = savedDraft;
+      }
+    };
+
     const patch = (partial) => {
       state.settings = { ...state.settings, ...partial };
       callbacks.onUpdateSettings(partial);
-      renderShell();
-      bindShellEvents();
+      rebuildShellPreservingDraft();
     };
 
     drawer.querySelector("#mgm-set-theme").addEventListener("change", (e) => patch({ theme: e.target.value }));
@@ -1171,9 +1350,29 @@ window.MGM_RENDERER = (() => {
   /* ======================== DATA SYNC ENTRYPOINT ======================== */
   function updateData(conversations, thread) {
     state.conversations = conversations || [];
-    state.thread = thread || { id: null, name: "", avatar: "", messages: [] };
-    if (!state.activeThreadId && state.thread.id) {
-      state.activeThreadId = state.thread.id;
+    if (thread !== null && thread !== undefined) {
+      const incomingThread = thread;
+
+      // While switching threads, avoid briefly flashing the previous thread's messages
+      const isSwitchingStaleThread =
+        state.view === "thread" &&
+        state.activeThreadId &&
+        incomingThread.id &&
+        incomingThread.id !== state.activeThreadId &&
+        state.threadLoadingSince > 0 &&
+        Date.now() - state.threadLoadingSince < 1800;
+
+      if (!isSwitchingStaleThread) {
+        state.thread = incomingThread;
+        if (state.thread.messages && state.thread.messages.length > 0) {
+          state.threadLoadingSince = 0;
+          clearThreadWatchTimers();
+        }
+      }
+
+      if (!state.activeThreadId && state.thread.id) {
+        state.activeThreadId = state.thread.id;
+      }
     }
 
     if (!rootEl) return;
@@ -1186,11 +1385,21 @@ window.MGM_RENDERER = (() => {
     }
   }
 
+  function getCurrentView() {
+    return state.view;
+  }
+
   function applySettings(newSettings) {
     state.settings = { ...state.settings, ...newSettings };
     if (rootEl) {
+      const prevTa = rootEl.querySelector("#mgm-reply-textarea");
+      const savedDraft = prevTa ? prevTa.value : "";
       renderShell();
       bindShellEvents();
+      if (savedDraft) {
+        const nextTa = rootEl.querySelector("#mgm-reply-textarea");
+        if (nextTa) nextTa.value = savedDraft;
+      }
     }
   }
 
@@ -1199,6 +1408,7 @@ window.MGM_RENDERER = (() => {
     unmount,
     updateData,
     applySettings,
-    getUnreadCount
+    getUnreadCount,
+    getCurrentView
   };
 })();

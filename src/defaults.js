@@ -1,4 +1,4 @@
-/* Mess2Mail — Shared Default Settings */
+/* Mess2Mail - Shared Default Settings */
 globalThis.MGM_DEFAULT_SETTINGS = {
   enabled: true,
   lang: "en",

@@ -1,15 +1,17 @@
 {
   "manifest_version": 3,
-  "name": "Mess2Mail — Gmail Skin for Messenger",
+  "name": "Mess2Mail - Gmail Skin for Messenger",
   "short_name": "Mess2Mail",
   "version": "1.0.0",
-  "description": "Biến giao diện Facebook Messenger thành Gmail 100% y hệt mail thật — hỗ trợ đọc, trả lời, gửi file, ẩn ảnh và phím tắt chuyển đổi nhanh.",
+  "description": "Biến giao diện Facebook Messenger thành Gmail 100% y hệt mail thật - hỗ trợ đọc, trả lời, gửi file, ẩn ảnh và phím tắt chuyển đổi nhanh.",
   "permissions": [
     "storage"
   ],
   "host_permissions": [
     "https://www.messenger.com/*",
-    "https://www.facebook.com/messages*"
+    "https://messenger.com/*",
+    "https://www.facebook.com/messages*",
+    "https://web.facebook.com/messages*"
   ],
   "icons": {
     "16": "icons/icon16.png",
@@ -47,7 +49,9 @@
       ],
       "matches": [
         "https://www.messenger.com/*",
-        "https://www.facebook.com/*"
+        "https://messenger.com/*",
+        "https://www.facebook.com/*",
+        "https://web.facebook.com/*"
       ]
     }
   ],
@@ -55,7 +59,9 @@
     {
       "matches": [
         "https://www.messenger.com/*",
-        "https://www.facebook.com/messages*"
+        "https://messenger.com/*",
+        "https://www.facebook.com/messages*",
+        "https://web.facebook.com/messages*"
       ],
       "css": [
         "src/early-cover.css"
@@ -65,7 +71,9 @@
     {
       "matches": [
         "https://www.messenger.com/*",
-        "https://www.facebook.com/messages*"
+        "https://messenger.com/*",
+        "https://www.facebook.com/messages*",
+        "https://web.facebook.com/messages*"
       ],
       "css": [
         "src/fonts.css",

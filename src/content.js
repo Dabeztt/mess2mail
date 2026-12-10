@@ -1,5 +1,5 @@
 /* ============================================================================
-   Mess2Mail — Content Script Orchestrator
+   Mess2Mail - Content Script Orchestrator
    Manages lifecycle, tab title & favicon spoofing, Alt+G toggle, SPA routing
    for facebook.com/messages, and live Messenger <-> Gmail synchronization.
    ============================================================================ */
@@ -10,6 +10,8 @@
   let settings = { ...DEFAULT_SETTINGS };
   let stopBridgeObserver = null;
   let headObserver = null;
+  let pendingSyncTimers = [];
+  let lastToggleAt = 0;
   let originalTitle = document.title || "Messenger";
   let originalFaviconHref = "";
   let isActiveOnPage = false;
@@ -79,17 +81,45 @@
 
   function startHeadProtection() {
     if (headObserver) return;
-    headObserver = new MutationObserver(() => {
-      if (isActiveOnPage) {
-        applyTabDisguise(window.MGM_RENDERER.getUnreadCount());
+    let headRaf = false;
+    headObserver = new MutationObserver((mutations) => {
+      if (!isActiveOnPage || headRaf) return;
+      let relevant = false;
+      for (let i = 0; i < mutations.length; i++) {
+        const m = mutations[i];
+        const t = m.target;
+        const tag = t && t.nodeType === Node.ELEMENT_NODE ? t.tagName : (t && t.parentElement ? t.parentElement.tagName : "");
+        if (tag === "TITLE" || tag === "LINK") {
+          relevant = true;
+          break;
+        }
+        if (m.addedNodes && m.addedNodes.length > 0) {
+          for (let j = 0; j < m.addedNodes.length; j++) {
+            const n = m.addedNodes[j];
+            if (n.tagName === "TITLE" || n.tagName === "LINK") {
+              relevant = true;
+              break;
+            }
+          }
+          if (relevant) break;
+        }
       }
+      if (!relevant) return;
+      headRaf = true;
+      queueMicrotask(() => {
+        headRaf = false;
+        if (isActiveOnPage) {
+          applyTabDisguise(window.MGM_RENDERER.getUnreadCount());
+        }
+      });
     });
     if (document.head) {
       headObserver.observe(document.head, {
         childList: true,
         subtree: true,
         characterData: true,
-        attributes: true
+        attributes: true,
+        attributeFilter: ["href", "rel"]
       });
     }
   }
@@ -101,12 +131,38 @@
     }
   }
 
+  function clearPendingSyncTimers() {
+    for (let i = 0; i < pendingSyncTimers.length; i++) {
+      clearTimeout(pendingSyncTimers[i]);
+    }
+    pendingSyncTimers = [];
+  }
+
+  function scheduleSyncBurst(delays) {
+    clearPendingSyncTimers();
+    for (let i = 0; i < delays.length; i++) {
+      const id = setTimeout(() => {
+        pendingSyncTimers = pendingSyncTimers.filter((t) => t !== id);
+        syncNow();
+      }, delays[i]);
+      pendingSyncTimers.push(id);
+    }
+  }
+
   function syncNow() {
     if (!isActiveOnPage) return;
-    const conversations = window.MGM_BRIDGE.getConversations();
-    const thread = window.MGM_BRIDGE.getActiveThread(conversations);
-    window.MGM_RENDERER.updateData(conversations, thread);
-    applyTabDisguise(window.MGM_RENDERER.getUnreadCount());
+    try {
+      const main = window.MGM_BRIDGE.findMainElement();
+      const conversations = window.MGM_BRIDGE.getConversations(main);
+      const inThreadView = window.MGM_RENDERER.getCurrentView() === "thread";
+      const thread = inThreadView
+        ? window.MGM_BRIDGE.getActiveThread(conversations, main)
+        : null;
+      window.MGM_RENDERER.updateData(conversations, thread);
+      applyTabDisguise(window.MGM_RENDERER.getUnreadCount());
+    } catch (err) {
+      console.warn("[Mess2Mail] syncNow error:", err);
+    }
   }
 
   function activate() {
@@ -123,23 +179,21 @@
     window.MGM_RENDERER.mount(settings, {
       onOpenConversation: (id) => {
         window.MGM_BRIDGE.openConversation(id);
-        setTimeout(syncNow, 260);
-        setTimeout(syncNow, 800);
+        scheduleSyncBurst([80, 300, 900, 1800, 3200]);
       },
       onSendMessage: async (text) => {
         const ok = await window.MGM_BRIDGE.sendMessage(text);
-        setTimeout(syncNow, 250);
-        setTimeout(syncNow, 700);
+        scheduleSyncBurst([250, 700]);
         return ok;
       },
       onUploadFiles: async (files) => {
         const ok = await window.MGM_BRIDGE.uploadFiles(files);
-        setTimeout(syncNow, 900);
+        scheduleSyncBurst([900, 1800]);
         return ok;
       },
       onLoadOlder: () => {
         window.MGM_BRIDGE.loadOlderMessages();
-        setTimeout(syncNow, 600);
+        scheduleSyncBurst([600, 1400]);
       },
       onUpdateSettings: (partial) => {
         settings = { ...settings, ...partial };
@@ -161,6 +215,7 @@
 
   function deactivate() {
     isActiveOnPage = false;
+    clearPendingSyncTimers();
     document.documentElement.classList.remove("mgm-active");
     document.documentElement.classList.add("mgm-disabled", "mgm-ready");
 
@@ -174,6 +229,9 @@
   }
 
   function toggleEnabled() {
+    const now = Date.now();
+    if (now - lastToggleAt < 250) return;
+    lastToggleAt = now;
     settings.enabled = !settings.enabled;
     saveSettings(settings);
     if (settings.enabled && isMessengerUrl()) activate();
@@ -183,6 +241,10 @@
   function loadSettings(cb) {
     if (typeof chrome !== "undefined" && chrome.storage && chrome.storage.sync) {
       chrome.storage.sync.get(DEFAULT_SETTINGS, (items) => {
+        if (chrome.runtime && chrome.runtime.lastError) {
+          cb({ ...DEFAULT_SETTINGS });
+          return;
+        }
         cb({ ...DEFAULT_SETTINGS, ...items });
       });
     } else {
@@ -226,7 +288,11 @@
         toggleEnabled();
         sendResponse({ enabled: settings.enabled });
       } else if (msg.type === "MGM_SETTINGS_UPDATED" && msg.settings) {
+        const prevEnabled = settings.enabled;
         settings = { ...settings, ...msg.settings };
+        if (settings.enabled !== prevEnabled) {
+          lastToggleAt = Date.now();
+        }
         if (settings.enabled && isMessengerUrl()) {
           if (!isActiveOnPage) activate();
           else {
@@ -244,6 +310,7 @@
   // Watch SPA navigation & login transitions
   let lastPath = window.location.pathname;
   setInterval(() => {
+    if (document.hidden) return;
     const pathChanged = window.location.pathname !== lastPath;
     if (pathChanged) lastPath = window.location.pathname;
 
@@ -253,7 +320,7 @@
     } else if (isActiveOnPage) {
       deactivate();
     }
-  }, 600);
+  }, 1000);
 
   // Initialize
   loadSettings((loaded) => {

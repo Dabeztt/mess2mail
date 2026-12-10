@@ -1,4 +1,4 @@
-/* Mess2Mail — Localization (Tiếng Việt & English) + Realistic Email Formatters */
+/* Mess2Mail - Localization (Tiếng Việt & English) + Realistic Email Formatters */
 window.MGM_I18N = (() => {
   const STRINGS = {
     vi: {
@@ -29,6 +29,13 @@ window.MGM_I18N = (() => {
       noConversations: "Không có thư nào trong mục này.",
       loadingInbox: "Đang tải hộp thư đến...",
       loadingThread: "Đang tải nội dung thư...",
+      threadBlockedDialog:
+        "Messenger đang yêu cầu xác minh bên dưới (ví dụ: nhập mã PIN mã hóa đầu cuối). Hãy mở Messenger gốc để xác nhận.",
+      threadEmpty: "Chưa có tin nhắn nào trong cuộc trò chuyện này.",
+      threadLoadTimeout:
+        "Không thể tải tin nhắn từ Messenger. Cuộc trò chuyện có thể chưa mở hoặc đang bị hộp thoại Messenger che bên dưới.",
+      retryLoad: "Thử tải lại",
+      openOriginalShort: "Mở Messenger gốc (Alt+G)",
       attachmentClick: "Nhấp để xem tệp đính kèm",
       imageAttachment: "Hình ảnh đính kèm",
       fileAttachment: "Tệp đính kèm",
@@ -60,7 +67,10 @@ window.MGM_I18N = (() => {
       tooltipAttach: "Đính kèm tệp",
       tooltipDiscard: "Hủy bản nháp",
       sentToast: "Đã gửi thư.",
-      syncToast: "Đã đồng bộ hộp thư."
+      sendFailedToast: "Không gửi được tin nhắn. Hãy thử lại hoặc bấm Alt+G để kiểm tra Messenger.",
+      uploadFailedToast: "Không tìm thấy ô đính kèm tệp trên Messenger.",
+      loadingOlder: "Đang tải tin cũ hơn...",
+      syncToast: "Đã đồng bộ hộp thư.",
     },
     en: {
       searchPlaceholder: "Search mail",
@@ -90,6 +100,13 @@ window.MGM_I18N = (() => {
       noConversations: "No conversations in this folder.",
       loadingInbox: "Loading inbox...",
       loadingThread: "Loading message thread...",
+      threadBlockedDialog:
+        "Messenger is showing a verification prompt underneath (e.g. end-to-end encryption PIN). Open original Messenger to complete it.",
+      threadEmpty: "No messages in this conversation yet.",
+      threadLoadTimeout:
+        "Could not load messages from Messenger. The thread may not be open yet or a Messenger dialog may be blocking it underneath.",
+      retryLoad: "Retry",
+      openOriginalShort: "Open original Messenger (Alt+G)",
       attachmentClick: "Click to preview attachment",
       imageAttachment: "Image attachment",
       fileAttachment: "File attachment",
@@ -121,8 +138,11 @@ window.MGM_I18N = (() => {
       tooltipAttach: "Attach files",
       tooltipDiscard: "Discard draft",
       sentToast: "Message sent.",
-      syncToast: "Inbox synced."
-    }
+      sendFailedToast: "Could not send message. Retry or press Alt+G to check Messenger.",
+      uploadFailedToast: "Could not find file upload input on Messenger.",
+      loadingOlder: "Loading older messages...",
+      syncToast: "Inbox synced.",
+    },
   };
 
   const WORK_SUBJECTS_VI = [
@@ -137,7 +157,7 @@ window.MGM_I18N = (() => {
     "Re: Đề xuất phương án xử lý nhanh",
     "Re: Lịch trình công tác & phân công",
     "Re: Góp ý bản dự thảo v2",
-    "Re: Theo dõi hạng mục ưu tiên"
+    "Re: Theo dõi hạng mục ưu tiên",
   ];
 
   const WORK_SUBJECTS_EN = [
@@ -152,13 +172,22 @@ window.MGM_I18N = (() => {
     "Re: Quick update on timeline",
     "Re: Action items & next steps",
     "Re: Draft v2 review comments",
-    "Re: Priority items tracking"
+    "Re: Priority items tracking",
   ];
 
   const AVATAR_COLORS = [
-    "#1a73e8", "#d93025", "#188038", "#e37400",
-    "#9334e6", "#007b83", "#c5221f", "#1967d2",
-    "#b06000", "#137333", "#7627bb", "#0d652d"
+    "#1a73e8",
+    "#d93025",
+    "#188038",
+    "#e37400",
+    "#9334e6",
+    "#007b83",
+    "#c5221f",
+    "#1967d2",
+    "#b06000",
+    "#137333",
+    "#7627bb",
+    "#0d652d",
   ];
 
   function hashString(str) {
@@ -185,7 +214,7 @@ window.MGM_I18N = (() => {
       .replace(/[^a-z0-9\s]/g, "")
       .trim()
       .replace(/\s+/g, ".");
-    const handle = clean ? clean.slice(0, 26) : "contact";
+    const handle = clean ? clean.slice(0, 26).replace(/\.+$/, "") : "contact";
     return `${handle}@${domain}`;
   }
 
@@ -200,7 +229,11 @@ window.MGM_I18N = (() => {
     return AVATAR_COLORS[hashString(seed) % AVATAR_COLORS.length];
   }
 
-  function getSubjectForConversation(conv, lang = "vi", useWorkSubjects = true) {
+  function getSubjectForConversation(
+    conv,
+    lang = "vi",
+    useWorkSubjects = true,
+  ) {
     if (!useWorkSubjects) {
       return `Re: ${conv.name || "Conversation"}`;
     }
@@ -220,6 +253,6 @@ window.MGM_I18N = (() => {
     nameToEmail,
     getInitial,
     getAvatarColor,
-    getSubjectForConversation
+    getSubjectForConversation,
   };
 })();
