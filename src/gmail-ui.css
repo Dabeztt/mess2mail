@@ -816,6 +816,12 @@
 }
 
 /* Gmail Footer inside Inbox */
+.mgm-inbox-load-more-wrap {
+  display: flex;
+  justify-content: center;
+  padding: 14px 16px 6px;
+}
+
 .mgm-inbox-footer {
   padding: 24px 24px 28px;
   display: flex;

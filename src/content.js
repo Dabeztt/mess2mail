@@ -202,7 +202,7 @@
       },
       onLoadOlderConversations: (direction = "older") => {
         window.MGM_BRIDGE.scrollConversations(direction);
-        scheduleSyncBurst([220, 650]);
+        scheduleSyncBurst([160, 480, 1000]);
       },
       onUpdateSettings: (partial) => {
         settings = { ...settings, ...partial };
@@ -233,6 +233,9 @@
       stopBridgeObserver = null;
     }
     stopHeadProtection();
+    if (isLoginScreen()) {
+      window.MGM_BRIDGE.clearConversationCache();
+    }
     window.MGM_RENDERER.unmount();
     restoreTabDisguise();
   }

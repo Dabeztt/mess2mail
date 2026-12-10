@@ -6,6 +6,8 @@
 
 window.MGM_BRIDGE = (() => {
   const ROOT_ID = "mgm-root";
+  const MAX_CACHED_CONVERSATIONS = 300;
+  let cachedConversations = [];
 
   const TIME_REGEX =
     /^(?:\d+\s?(?:s|m|h|d|w|y|sec|min|hr|phút|giờ|ngày|tuần|năm)|just now|vừa xong|yesterday|hôm qua|today|hôm nay|mon|tue|wed|thu|fri|sat|sun|t[2-7]|cn|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)\s+\d{1,2}|\d{1,2}\s+thg\s+\d{1,2}|\d{1,2}:\d{2}(?:\s?[ap]m)?|\d{1,2}\/\d{1,2}(?:\/\d{2,4})?)$/i;
@@ -303,9 +305,11 @@ window.MGM_BRIDGE = (() => {
 
   function getConversations(cachedMain) {
     const entries = getConversationEntries(cachedMain);
+    const scroller = findSidebarScroller(entries);
+    const curScrollTop = scroller ? Math.round(scroller.scrollTop) : 0;
 
     const seen = new Set();
-    const list = [];
+    const liveList = [];
     const currentUrlId = getCurrentThreadIdFromUrl();
 
     for (const entry of entries) {
@@ -393,7 +397,7 @@ window.MGM_BRIDGE = (() => {
         a.getAttribute("aria-current") === "page" ||
         (currentUrlId && currentUrlId === id);
 
-      list.push({
+      liveList.push({
         id,
         href,
         name: name.slice(0, 60),
@@ -401,11 +405,43 @@ window.MGM_BRIDGE = (() => {
         time: time || "",
         unread,
         active: Boolean(active),
-        avatar
+        avatar,
+        _sidebarScrollTop: curScrollTop
       });
     }
 
-    return list;
+    // Merge live virtualized window into accumulating cache so scrolling down NEVER erases top chats
+    if (liveList.length > 0) {
+      if (curScrollTop <= 25 || cachedConversations.length === 0) {
+        const liveIds = new Set(liveList.map((c) => c.id));
+        const olderTail = cachedConversations
+          .filter((c) => !liveIds.has(c.id))
+          .map((c) => ({ ...c, active: Boolean(currentUrlId && currentUrlId === c.id) }));
+        cachedConversations = [...liveList, ...olderTail].slice(0, MAX_CACHED_CONVERSATIONS);
+      } else {
+        const indexById = new Map();
+        for (let i = 0; i < cachedConversations.length; i++) {
+          const item = cachedConversations[i];
+          item.active = Boolean(currentUrlId && currentUrlId === item.id);
+          indexById.set(item.id, i);
+        }
+        for (const item of liveList) {
+          if (indexById.has(item.id)) {
+            const existingIdx = indexById.get(item.id);
+            cachedConversations[existingIdx] = item;
+          } else if (cachedConversations.length < MAX_CACHED_CONVERSATIONS) {
+            indexById.set(item.id, cachedConversations.length);
+            cachedConversations.push(item);
+          }
+        }
+      }
+    }
+
+    return cachedConversations.map(({ _sidebarScrollTop, ...pub }) => pub);
+  }
+
+  function clearConversationCache() {
+    cachedConversations = [];
   }
 
   function scoreMainCandidate(el) {
@@ -1101,8 +1137,7 @@ window.MGM_BRIDGE = (() => {
     };
   }
 
-  function openConversation(threadId) {
-    if (!threadId) return false;
+  function clickMountedConversation(threadId) {
     const entries = getConversationEntries();
     for (const entry of entries) {
       if (entry.id === threadId) {
@@ -1113,9 +1148,39 @@ window.MGM_BRIDGE = (() => {
     return false;
   }
 
+  function openConversation(threadId) {
+    if (!threadId) return false;
+    // Fast path: anchor is currently mounted in Messenger's sidebar
+    if (clickMountedConversation(threadId)) return true;
+
+    // Virtualized fallback: seek Messenger's hidden sidebar to where this conversation was seen, then click
+    const cached = cachedConversations.find((c) => c.id === threadId);
+    const scroller = findSidebarScroller();
+    if (!scroller || !cached) return false;
+
+    const targetTop = typeof cached._sidebarScrollTop === "number" ? cached._sidebarScrollTop : 0;
+    const seekTargets = [targetTop];
+    if (targetTop > 0) seekTargets.push(0);
+
+    (async () => {
+      for (const pos of seekTargets) {
+        scroller.scrollTop = pos;
+        scroller.dispatchEvent(new Event("scroll", { bubbles: true }));
+        for (let attempt = 0; attempt < 8; attempt++) {
+          await new Promise((r) => setTimeout(r, 60));
+          if (clickMountedConversation(threadId)) return;
+        }
+      }
+    })();
+
+    return true;
+  }
+
   function getDebugInfo() {
     const main = findMainElement();
     const { msgGrid, rows } = findMessageContainerAndRows(main);
+    const sbScroller = findSidebarScroller();
+    const thScroller = findThreadScroller(main, msgGrid, rows);
     return {
       url: window.location.href,
       urlThreadId: getCurrentThreadIdFromUrl(),
@@ -1126,6 +1191,18 @@ window.MGM_BRIDGE = (() => {
       msgGridAria: msgGrid ? msgGrid.getAttribute("aria-label") : null,
       rowCount: rows.length,
       conversationCount: getConversationEntries(main).length,
+      cachedConversationCount: cachedConversations.length,
+      sidebarScroller: sbScroller
+        ? { top: Math.round(sbScroller.scrollTop), h: sbScroller.scrollHeight, ch: sbScroller.clientHeight }
+        : null,
+      threadScroller: thScroller
+        ? {
+            top: Math.round(thScroller.scrollTop),
+            h: thScroller.scrollHeight,
+            ch: thScroller.clientHeight,
+            dir: window.getComputedStyle(thScroller).flexDirection
+          }
+        : null,
       hasComposer: Boolean(findComposer(main)),
       hasBlockingDialog: hasBlockingMessengerDialog(main)
     };
@@ -1442,30 +1519,46 @@ window.MGM_BRIDGE = (() => {
     }
   }
 
-  function findSidebarScroller() {
+  function isScrollableY(el) {
+    if (!el || !isOutsideOverlay(el)) return false;
+    try {
+      const st = window.getComputedStyle(el);
+      const oy = st.overflowY || "";
+      if (oy !== "auto" && oy !== "scroll" && oy !== "overlay") return false;
+      return el.scrollHeight > el.clientHeight + 10;
+    } catch {
+      return false;
+    }
+  }
+
+  function findSidebarScroller(optionalEntries = null) {
+    // Strategy 1 (most accurate): walk straight UP from an actual conversation anchor in the DOM
+    const entries = optionalEntries || getConversationEntries();
+    if (entries.length > 0) {
+      let cur = entries[0].a.parentElement;
+      while (cur && cur !== document.body && cur !== document.documentElement) {
+        if (cur.querySelector('[role="textbox"][contenteditable="true"]')) break;
+        if (isScrollableY(cur)) return cur;
+        cur = cur.parentElement;
+      }
+    }
+
+    // Strategy 2: fallback scan around sidebar grid/nav containers
     const sidebarCandidates = Array.from(
       document.querySelectorAll('[role="grid"], [role="navigation"], nav')
     ).filter((el) => isOutsideOverlay(el) && isSidebarContainer(el));
 
     const scrollers = new Set();
-    const isScrollable = (el) => {
-      if (!el || !isOutsideOverlay(el)) return false;
-      const st = window.getComputedStyle(el);
-      return (
-        (st.overflowY === "auto" || st.overflowY === "scroll") &&
-        el.scrollHeight > el.clientHeight + 20
-      );
-    };
-
     for (const root of sidebarCandidates) {
       let up = root;
       while (up && up !== document.body && up !== document.documentElement) {
-        if (isScrollable(up)) scrollers.add(up);
+        if (up.querySelector('[role="textbox"][contenteditable="true"]')) break;
+        if (isScrollableY(up)) scrollers.add(up);
         up = up.parentElement;
       }
       const divs = root.querySelectorAll("div");
       for (let i = 0; i < divs.length; i++) {
-        if (isScrollable(divs[i])) scrollers.add(divs[i]);
+        if (isScrollableY(divs[i])) scrollers.add(divs[i]);
       }
     }
 
@@ -1486,15 +1579,30 @@ window.MGM_BRIDGE = (() => {
   function scrollConversations(direction = "older") {
     const scroller = findSidebarScroller();
     if (!scroller) return false;
-    const step = Math.max(360, Math.round(scroller.clientHeight * 0.8));
+    const step = Math.max(360, Math.round(scroller.clientHeight * 0.85));
+    const maxTop = Math.max(0, scroller.scrollHeight - scroller.clientHeight);
     if (direction === "top") {
       scroller.scrollTop = 0;
     } else if (direction === "newer") {
       scroller.scrollTop = Math.max(0, scroller.scrollTop - step);
     } else {
-      scroller.scrollTop = Math.min(scroller.scrollHeight, scroller.scrollTop + step);
+      const nextTop = Math.min(maxTop, scroller.scrollTop + step);
+      // Nudge if already at bottom so Messenger's bottom loader sentinel triggers next page fetch
+      if (nextTop >= maxTop && scroller.scrollTop >= maxTop - 2 && maxTop > 2) {
+        scroller.scrollTop = maxTop - 2;
+      }
+      scroller.scrollTop = nextTop;
     }
     scroller.dispatchEvent(new Event("scroll", { bubbles: true }));
+    if (direction === "older") {
+      try {
+        scroller.dispatchEvent(
+          new WheelEvent("wheel", { deltaY: 300, bubbles: true, cancelable: true })
+        );
+      } catch {
+        // ignore
+      }
+    }
     return true;
   }
 
@@ -1502,22 +1610,19 @@ window.MGM_BRIDGE = (() => {
     return scrollConversations("older");
   }
 
-  function loadOlderMessages() {
-    const main = findMainElement();
-    if (!main) return false;
-    const { msgGrid } = findMessageContainerAndRows(main);
+  function findThreadScroller(main, msgGrid, rows) {
+    // Strategy 1 (most accurate): walk straight UP from an actual message row
+    if (rows && rows.length > 0) {
+      let cur = rows[0].parentElement;
+      while (cur && cur !== document.body && cur !== document.documentElement) {
+        if (isSidebarContainer(cur)) break;
+        if (isScrollableY(cur)) return cur;
+        cur = cur.parentElement;
+      }
+    }
 
     const candidateSet = new Set();
-    const isScrollable = (el) => {
-      if (!el || !isOutsideOverlay(el) || isSidebarContainer(el)) return false;
-      const st = window.getComputedStyle(el);
-      return (
-        (st.overflowY === "auto" || st.overflowY === "scroll") &&
-        el.scrollHeight > el.clientHeight + 20
-      );
-    };
-
-    // 1. Walk UP ancestors from msgGrid (Messenger often places overflow-y on a wrapper above role="grid")
+    // Strategy 2: walk UP from msgGrid
     let up = msgGrid;
     while (up && up !== document.body && up !== document.documentElement) {
       if (
@@ -1528,41 +1633,63 @@ window.MGM_BRIDGE = (() => {
       ) {
         break;
       }
-      if (isScrollable(up)) candidateSet.add(up);
+      if (isScrollableY(up)) candidateSet.add(up);
       up = up.parentElement;
     }
 
-    // 2. Walk DOWN inside msgGrid (and main if nothing found yet)
+    // Strategy 3: walk DOWN inside msgGrid / main
     const roots = msgGrid ? [msgGrid, main] : [main];
     for (const root of roots) {
-      if (isScrollable(root)) candidateSet.add(root);
+      if (!root) continue;
+      if (isScrollableY(root) && !isSidebarContainer(root)) candidateSet.add(root);
       const divs = root.querySelectorAll("div");
       for (let i = 0; i < divs.length; i++) {
-        if (isScrollable(divs[i])) candidateSet.add(divs[i]);
+        if (isScrollableY(divs[i]) && !isSidebarContainer(divs[i])) candidateSet.add(divs[i]);
       }
       if (candidateSet.size > 0) break;
     }
 
     const candidates = Array.from(candidateSet);
     candidates.sort((a, b) => b.scrollHeight - a.scrollHeight);
-    const scroller = candidates[0];
-    if (scroller) {
-      // Nudge if already at top so Messenger's top IntersectionObserver re-fires
-      if (scroller.scrollTop === 0) {
+    return candidates[0] || null;
+  }
+
+  function loadOlderMessages() {
+    const main = findMainElement();
+    if (!main) return false;
+    const { msgGrid, rows } = findMessageContainerAndRows(main);
+    const scroller = findThreadScroller(main, msgGrid, rows);
+    if (!scroller) return false;
+
+    const st = window.getComputedStyle(scroller);
+    const isColumnReverse = st.flexDirection === "column-reverse";
+    const maxOffset = Math.max(0, scroller.scrollHeight - scroller.clientHeight);
+    const step = Math.max(400, Math.round(scroller.clientHeight * 0.9));
+
+    if (isColumnReverse) {
+      // In flex-direction: column-reverse, 0 is bottom (newest) and -maxOffset is top (oldest)
+      const target = Math.max(-maxOffset, scroller.scrollTop - step);
+      if (target <= -maxOffset && scroller.scrollTop <= -maxOffset + 2 && maxOffset > 2) {
+        scroller.scrollTop = -maxOffset + 2;
+      }
+      scroller.scrollTop = target;
+    } else {
+      const target = Math.max(0, scroller.scrollTop - step);
+      if (target === 0 && scroller.scrollTop <= 2) {
         scroller.scrollTop = 2;
       }
-      scroller.scrollTop = 0;
-      scroller.dispatchEvent(new Event("scroll", { bubbles: true }));
-      try {
-        scroller.dispatchEvent(
-          new WheelEvent("wheel", { deltaY: -300, bubbles: true, cancelable: true })
-        );
-      } catch {
-        // ignore
-      }
-      return true;
+      scroller.scrollTop = target;
     }
-    return false;
+
+    scroller.dispatchEvent(new Event("scroll", { bubbles: true }));
+    try {
+      scroller.dispatchEvent(
+        new WheelEvent("wheel", { deltaY: -350, bubbles: true, cancelable: true })
+      );
+    } catch {
+      // ignore
+    }
+    return true;
   }
 
   function startObserving(onChange) {
@@ -1625,6 +1752,7 @@ window.MGM_BRIDGE = (() => {
   return {
     findMainElement,
     getConversations,
+    clearConversationCache,
     getActiveThread,
     openConversation,
     sendMessage,

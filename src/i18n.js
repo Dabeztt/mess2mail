@@ -73,6 +73,8 @@ window.MGM_I18N = (() => {
       dropHint: "Thả ảnh hoặc tệp vào đây để đính kèm",
       removeAttachment: "Gỡ tệp đính kèm",
       loadingOlder: "Đang tải tin cũ hơn...",
+      loadMoreConversations: "Tải thêm hội thoại cũ hơn",
+      loadingMoreConversations: "Đang tải thêm hội thoại...",
       syncToast: "Đã đồng bộ hộp thư.",
     },
     en: {
@@ -147,6 +149,8 @@ window.MGM_I18N = (() => {
       dropHint: "Drop images or files here to attach",
       removeAttachment: "Remove attachment",
       loadingOlder: "Loading older messages...",
+      loadMoreConversations: "Load more conversations",
+      loadingMoreConversations: "Loading more conversations...",
       syncToast: "Inbox synced.",
     },
   };
