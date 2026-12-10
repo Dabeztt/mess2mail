@@ -76,6 +76,8 @@
       document.querySelectorAll('link[rel~="icon"]').forEach((l) => {
         l.href = originalFaviconHref;
       });
+    } else {
+      document.querySelectorAll('link[data-mgm-icon="1"]').forEach((l) => l.remove());
     }
   }
 

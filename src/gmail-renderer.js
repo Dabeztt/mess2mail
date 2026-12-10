@@ -30,6 +30,7 @@ window.MGM_RENDERER = (() => {
     searchDebounceTimer: null,
     threadLoadingSince: 0,
     threadRetried: false,
+    hasRenderedMessagesForThread: false,
     threadRetryTimer: null,
     threadTimeoutTimer: null
   };
@@ -70,6 +71,12 @@ window.MGM_RENDERER = (() => {
       .replace(/>/g, "&gt;")
       .replace(/"/g, "&quot;")
       .replace(/'/g, "&#39;");
+  }
+
+  function safeUrl(url) {
+    const s = String(url || "").trim();
+    if (/^(?:https?:|blob:|data:image\/)/i.test(s)) return s;
+    return "";
   }
 
   function t(key) {
@@ -193,6 +200,10 @@ window.MGM_RENDERER = (() => {
 
   function unmount() {
     clearThreadWatchTimers();
+    if (state.toastTimer) {
+      clearTimeout(state.toastTimer);
+      state.toastTimer = null;
+    }
     if (state.searchDebounceTimer) {
       clearTimeout(state.searchDebounceTimer);
       state.searchDebounceTimer = null;
@@ -201,6 +212,8 @@ window.MGM_RENDERER = (() => {
       rootEl.parentNode.removeChild(rootEl);
     }
     rootEl = null;
+    state.threadLoadingSince = 0;
+    state.hasRenderedMessagesForThread = false;
     state.lastInboxSig = "";
     state.lastThreadSig = "";
   }
@@ -371,6 +384,10 @@ window.MGM_RENDERER = (() => {
     });
 
     searchClear.addEventListener("click", () => {
+      if (state.searchDebounceTimer) {
+        clearTimeout(state.searchDebounceTimer);
+        state.searchDebounceTimer = null;
+      }
       state.searchQuery = "";
       searchInput.value = "";
       searchClear.style.display = "none";
@@ -635,6 +652,13 @@ window.MGM_RENDERER = (() => {
       updatesSubEl.textContent = firstU ? `${firstU.name} - ${firstU.snippet}` : t("tabUpdatesSub");
     }
 
+    const selectAllBtn = rootEl.querySelector("#mgm-select-all");
+    if (selectAllBtn) {
+      const allSelected =
+        filtered.length > 0 && filtered.every((c) => state.selectedIds.has(c.id));
+      selectAllBtn.innerHTML = allSelected ? ICONS.checkboxChecked : ICONS.checkboxOutline;
+    }
+
     if (filtered.length === 0) {
       listEl.innerHTML = `<div class="mgm-empty-state">${escapeHtml(
         state.conversations.length === 0 ? t("loadingInbox") : t("noConversations")
@@ -715,6 +739,7 @@ window.MGM_RENDERER = (() => {
     state.activeThreadId = threadId;
     state.view = "thread";
     state.replyOpen = true;
+    state.hasRenderedMessagesForThread = false;
     state.collapsedCardKeys.clear();
     state.thread = {
       id: threadId,
@@ -767,7 +792,7 @@ window.MGM_RENDERER = (() => {
           <button class="mgm-icon-btn sm" title="More">${ICONS.moreVert}</button>
         </div>
         <div class="mgm-toolbar-right">
-          <span class="mgm-page-range">${escapeHtml(counterText)}</span>
+          <span class="mgm-page-range" id="mgm-thread-counter">${escapeHtml(counterText)}</span>
           <button class="mgm-icon-btn sm" id="mgm-prev-thread" title="Newer">${ICONS.chevronLeft}</button>
           <button class="mgm-icon-btn sm" id="mgm-next-thread" title="Older">${ICONS.chevronRight}</button>
         </div>
@@ -816,9 +841,9 @@ window.MGM_RENDERER = (() => {
             placeholder="${escapeHtml(t("replyPlaceholder"))}"
           ></textarea>
 
-          <div id="mgm-emoji-bar" style="display:none;padding:4px 16px 8px;gap:6px;flex-wrap:wrap;border-top:1px solid #f1f3f4;">
+          <div class="mgm-emoji-bar" id="mgm-emoji-bar" style="display:none;">
             ${["👍", "😊", "😂", "❤️", "🙏", "🔥", "👏", "😅", "🎉", "👌", "😢", "😮"]
-              .map((em) => `<button type="button" class="mgm-emoji-pick" style="font-size:18px;padding:4px 6px;border-radius:6px;">${em}</button>`)
+              .map((em) => `<button type="button" class="mgm-emoji-pick">${em}</button>`)
               .join("")}
           </div>
 
@@ -851,12 +876,16 @@ window.MGM_RENDERER = (() => {
     });
 
     mainCard.querySelector("#mgm-prev-thread").addEventListener("click", () => {
-      if (currentIdx > 0) openThreadView(filtered[currentIdx - 1].id);
+      const list = getFilteredConversations();
+      const idx = list.findIndex((c) => c.id === getActiveConvObj().id);
+      if (idx > 0) openThreadView(list[idx - 1].id);
     });
 
     mainCard.querySelector("#mgm-next-thread").addEventListener("click", () => {
-      if (currentIdx >= 0 && currentIdx < filtered.length - 1) {
-        openThreadView(filtered[currentIdx + 1].id);
+      const list = getFilteredConversations();
+      const idx = list.findIndex((c) => c.id === getActiveConvObj().id);
+      if (idx >= 0 && idx < list.length - 1) {
+        openThreadView(list[idx + 1].id);
       }
     });
 
@@ -1039,6 +1068,18 @@ window.MGM_RENDERER = (() => {
         replyHeaderSpan.innerHTML = nextReplyHtml;
       }
     }
+    const counterEl = rootEl.querySelector("#mgm-thread-counter");
+    if (counterEl) {
+      const filteredList = getFilteredConversations();
+      const cIdx = filteredList.findIndex((c) => c.id === conv.id);
+      const nextCounter =
+        cIdx >= 0
+          ? `${cIdx + 1} / ${filteredList.length}`
+          : `1 / ${Math.max(1, filteredList.length)}`;
+      if (counterEl.textContent !== nextCounter) {
+        counterEl.textContent = nextCounter;
+      }
+    }
 
     const elapsed = state.threadLoadingSince ? Date.now() - state.threadLoadingSince : 0;
     let emptyMode = "ready";
@@ -1058,7 +1099,7 @@ window.MGM_RENDERER = (() => {
       conv.id,
       conv.name,
       emptyMode,
-      msgs.map((m) => [m.id, m.isMine, m.text, m.attachments.length, m.timeLabel]),
+      msgs.map((m) => [m.id, m.isMine, m.senderName, m.text, m.quotedText, m.attachments.length, m.timeLabel]),
       state.settings.stealthAvatar,
       state.settings.stealthMedia,
       state.settings.lang,
@@ -1068,7 +1109,7 @@ window.MGM_RENDERER = (() => {
     if (!force && sig === state.lastThreadSig) return;
     const wasNearBottom =
       scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 140;
-    const isFirstRender = !state.lastThreadSig;
+    const isFirstMessageRender = !state.hasRenderedMessagesForThread;
     state.lastThreadSig = sig;
 
     if (msgs.length === 0) {
@@ -1158,7 +1199,8 @@ window.MGM_RENDERER = (() => {
       })
       .join("");
 
-    if (isFirstRender || wasNearBottom) {
+    state.hasRenderedMessagesForThread = true;
+    if (isFirstMessageRender || wasNearBottom) {
       scroller.scrollTop = scroller.scrollHeight;
     }
   }
@@ -1169,11 +1211,12 @@ window.MGM_RENDERER = (() => {
     if (!state.settings.stealthMedia) {
       return `<div class="mgm-attachments">${attachments
         .map((att) => {
-          if (att.type === "image") {
-            return `<img class="mgm-inline-media" src="${escapeHtml(att.src)}" alt="" loading="lazy" decoding="async" data-preview-type="image" data-preview-src="${escapeHtml(att.src)}" />`;
+          const src = safeUrl(att.src);
+          if (att.type === "image" && src) {
+            return `<img class="mgm-inline-media" src="${escapeHtml(src)}" alt="" loading="lazy" decoding="async" data-preview-type="image" data-preview-src="${escapeHtml(src)}" />`;
           }
-          if (att.type === "video" && att.src) {
-            return `<video class="mgm-inline-media" src="${escapeHtml(att.src)}" controls></video>`;
+          if (att.type === "video" && src) {
+            return `<video class="mgm-inline-media" src="${escapeHtml(src)}" controls></video>`;
           }
           return renderAttachmentChip(att);
         })
@@ -1193,9 +1236,10 @@ window.MGM_RENDERER = (() => {
         ? `<span class="mgm-attachment-icon aud">MP3</span>`
         : `<span class="mgm-attachment-icon doc">DOC</span>`;
 
-    if (att.type === "file" && att.href) {
+    const href = safeUrl(att.href);
+    if (att.type === "file" && href) {
       return `
-        <a class="mgm-attachment-chip" href="${escapeHtml(att.href)}" target="_blank" rel="noopener" style="text-decoration:none;">
+        <a class="mgm-attachment-chip" href="${escapeHtml(href)}" target="_blank" rel="noopener noreferrer" style="text-decoration:none;">
           ${badge}
           <span class="mgm-attachment-info">
             <span class="mgm-attachment-name">${escapeHtml(att.name)}</span>
@@ -1205,8 +1249,9 @@ window.MGM_RENDERER = (() => {
       `;
     }
 
+    const src = safeUrl(att.src);
     return `
-      <div class="mgm-attachment-chip" data-preview-type="${escapeHtml(att.type)}" data-preview-src="${escapeHtml(att.src || "")}">
+      <div class="mgm-attachment-chip" data-preview-type="${escapeHtml(att.type)}" data-preview-src="${escapeHtml(src)}">
         ${badge}
         <span class="mgm-attachment-info">
           <span class="mgm-attachment-name">${escapeHtml(att.name)}</span>
@@ -1217,15 +1262,16 @@ window.MGM_RENDERER = (() => {
   }
 
   function openLightbox(type, src) {
-    if (!rootEl || !src) return;
+    const cleanSrc = safeUrl(src);
+    if (!rootEl || !cleanSrc) return;
     const host = rootEl.querySelector("#mgm-lightbox-host");
     if (!host) return;
     const mediaHtml =
       type === "video"
-        ? `<video src="${escapeHtml(src)}" controls autoplay></video>`
+        ? `<video src="${escapeHtml(cleanSrc)}" controls autoplay></video>`
         : type === "audio"
-        ? `<audio src="${escapeHtml(src)}" controls autoplay></audio>`
-        : `<img src="${escapeHtml(src)}" alt="Preview" />`;
+        ? `<audio src="${escapeHtml(cleanSrc)}" controls autoplay></audio>`
+        : `<img src="${escapeHtml(cleanSrc)}" alt="Preview" />`;
 
     host.innerHTML = `
       <div class="mgm-lightbox" id="mgm-lightbox">
@@ -1363,6 +1409,14 @@ window.MGM_RENDERER = (() => {
         Date.now() - state.threadLoadingSince < 1800;
 
       if (!isSwitchingStaleThread) {
+        if (
+          state.view === "thread" &&
+          incomingThread.id &&
+          incomingThread.id !== state.activeThreadId
+        ) {
+          state.activeThreadId = incomingThread.id;
+          state.hasRenderedMessagesForThread = false;
+        }
         state.thread = incomingThread;
         if (state.thread.messages && state.thread.messages.length > 0) {
           state.threadLoadingSince = 0;

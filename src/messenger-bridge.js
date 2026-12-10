@@ -17,7 +17,15 @@ window.MGM_BRIDGE = (() => {
     /^(?:you sent|bạn đã gửi|sent|delivered|seen|đã gửi|đã nhận|đã xem|edited|đã chỉnh sửa|reply|trả lời|react|bày tỏ cảm xúc|more|xem thêm|enter|active now|đang hoạt động|messenger|end-to-end encrypted|được mã hóa đầu cuối|forward|chuyển tiếp|remove|gỡ|unsend|thu hồi|pin|ghim|copy|sao chép)$/i;
 
   const OUTGOING_MARKER_REGEX =
-    /\b(?:you sent|you replied|you unsent|you forwarded|bạn đã gửi|bạn đã trả lời|bạn đã thu hồi|bạn đã chuyển tiếp)\b/i;
+    /\b(?:you sent|you replied|you unsent|you forwarded|sent by you|bạn đã gửi|bạn đã trả lời|bạn đã thu hồi|bạn đã chuyển tiếp|do bạn gửi)\b/i;
+
+  const SR_META_VI_REGEX =
+    /^(?:nhập,?\s*)?(?:tin nhắn|tin nhắn thoại|ảnh|hình ảnh|video|sticker|nhãn dán|tệp|file|âm thanh|liên kết|cuộc gọi|nội dung)\s+do\s+(.+?)\s+gửi(?:\s+lúc\s+(.+?))?(?::(?:\s+[\s\S]*)?|\s*)$/i;
+
+  const SR_META_EN_REGEX =
+    /^(?:enter,?\s*)?(?:message|voice message|photo|image|video|sticker|file|audio|link|call|attachment)\s+sent by\s+(.+?)(?:\s+at\s+(.+?))?(?::(?:\s+[\s\S]*)?|\s*)$/i;
+
+  const SR_SELF_SENDER_REGEX = /^(?:bạn|you|me|tôi)$/i;
 
   const NON_THREAD_IDS = new Set([
     "new",
@@ -51,6 +59,51 @@ window.MGM_BRIDGE = (() => {
     if (!el) return false;
     const elem = el.nodeType === Node.ELEMENT_NODE ? el : el.parentElement;
     return Boolean(elem && !elem.closest(`#${ROOT_ID}`));
+  }
+
+  function parseScreenReaderMeta(txt) {
+    if (!txt) return null;
+    let m = txt.match(SR_META_VI_REGEX);
+    if (!m) m = txt.match(SR_META_EN_REGEX);
+    if (!m) return null;
+    const rawSender = (m[1] || "").trim();
+    const rawTime = (m[2] || "").trim();
+    const isSelf = SR_SELF_SENDER_REGEX.test(rawSender);
+    return {
+      sender: isSelf ? "" : rawSender,
+      time: rawTime,
+      isMine: isSelf
+    };
+  }
+
+  function isVisuallyHidden(el, stopAt) {
+    let cur = el;
+    let steps = 0;
+    while (cur && cur !== stopAt && steps < 4) {
+      if (cur.nodeType === Node.ELEMENT_NODE) {
+        try {
+          const st = window.getComputedStyle(cur);
+          if (
+            st.display === "none" ||
+            st.visibility === "hidden" ||
+            st.opacity === "0" ||
+            parseFloat(st.fontSize) === 0 ||
+            st.clip === "rect(0px, 0px, 0px, 0px)" ||
+            (st.clipPath && st.clipPath.includes("inset(50%")) ||
+            (st.overflow === "hidden" &&
+              parseFloat(st.width) <= 2 &&
+              parseFloat(st.height) <= 2)
+          ) {
+            return true;
+          }
+        } catch {
+          // ignore
+        }
+      }
+      cur = cur.parentElement;
+      steps++;
+    }
+    return false;
   }
 
   function isElementVisible(el, minSize = 1) {
@@ -157,7 +210,7 @@ window.MGM_BRIDGE = (() => {
       const txt = extractTextWithEmoji(sp);
       if (!txt) continue;
       if (txt === "·" || txt === "•" || txt === "-" || txt === "\u2014") continue;
-      if (/^(?:active now|đang hoạt động|active \d+)/i.test(txt)) continue;
+      if (/^(?:active now|đang hoạt động|active \d+|unread|chưa đọc|tin nhắn chưa đọc|unread message|đã gửi|đã nhận|đã xem|sent|delivered|seen)$/i.test(txt)) continue;
       if (rawParts.length && rawParts[rawParts.length - 1] === txt) continue;
       rawParts.push(txt);
     }
@@ -771,6 +824,9 @@ window.MGM_BRIDGE = (() => {
       const textParts = [];
       const capturedDirEls = new Set();
       let primaryBubbleEl = null;
+      let srSenderName = "";
+      let srTimeLabel = "";
+      let srIsMine = false;
 
       for (const el of dirAutoEls) {
         if (el.closest('[aria-hidden="true"]')) continue;
@@ -799,7 +855,26 @@ window.MGM_BRIDGE = (() => {
 
         const txt = extractTextWithEmoji(el);
         if (!txt) continue;
+
+        // Harvest metadata from Messenger screen-reader announcement spans
+        // (e.g. "Nhập, Tin nhắn do ThangDBRR gửi lúc Thứ Tư 19:35ch: Nah") and skip them
+        const srMeta = parseScreenReaderMeta(txt);
+        if (srMeta) {
+          if (srMeta.isMine) srIsMine = true;
+          if (srMeta.sender && !srSenderName) srSenderName = srMeta.sender;
+          if (srMeta.time && !srTimeLabel) srTimeLabel = srMeta.time;
+          capturedDirEls.add(el);
+          continue;
+        }
+
         if (IGNORE_LABELS_REGEX.test(txt)) continue;
+
+        // Skip any other visually-hidden screen-reader-only spans inside the row
+        if (isVisuallyHidden(el, row)) {
+          capturedDirEls.add(el);
+          continue;
+        }
+
         // Skip tiny reaction pill counters like "❤️ 2"
         if (/^[\p{Emoji}\uFE0F\u200D\s]{1,6}\d*$/u.test(txt) && txt.length <= 6) {
           // Keep standalone emoji messages if it's the only text in the row
@@ -820,7 +895,15 @@ window.MGM_BRIDGE = (() => {
           if (el.closest('[aria-hidden="true"], button, [role="tooltip"], [role="menu"]')) continue;
           if (el.querySelector('[dir="ltr"], [dir="rtl"], [role="presentation"]')) continue;
           const txt = extractTextWithEmoji(el);
-          if (!txt || seenFallback.has(txt) || IGNORE_LABELS_REGEX.test(txt)) continue;
+          if (!txt || seenFallback.has(txt)) continue;
+          const srMeta = parseScreenReaderMeta(txt);
+          if (srMeta) {
+            if (srMeta.isMine) srIsMine = true;
+            if (srMeta.sender && !srSenderName) srSenderName = srMeta.sender;
+            if (srMeta.time && !srTimeLabel) srTimeLabel = srMeta.time;
+            continue;
+          }
+          if (IGNORE_LABELS_REGEX.test(txt) || isVisuallyHidden(el, row)) continue;
           seenFallback.add(txt);
           textParts.push({ text: txt, el });
           if (!primaryBubbleEl) primaryBubbleEl = el;
@@ -858,16 +941,29 @@ window.MGM_BRIDGE = (() => {
       if (textParts.length === 0 && attachments.length === 0) continue;
 
       // Determine outgoing (isMine) vs incoming
-      let isMine = false;
-      const metaNodes = row.querySelectorAll("h4, h5, span, [aria-label]");
-      const metaLimit = Math.min(metaNodes.length, 12);
-      for (let i = 0; i < metaLimit; i++) {
-        const n = metaNodes[i];
-        const tc = n.textContent || "";
-        const al = n.getAttribute("aria-label") || "";
-        if (OUTGOING_MARKER_REGEX.test(tc) || OUTGOING_MARKER_REGEX.test(al)) {
-          isMine = true;
-          break;
+      let isMine = srIsMine;
+      if (!isMine) {
+        const metaNodes = row.querySelectorAll("h4, h5, span, [aria-label]");
+        const metaLimit = Math.min(metaNodes.length, 16);
+        for (let i = 0; i < metaLimit; i++) {
+          const n = metaNodes[i];
+          const tc = n.textContent || "";
+          const al = n.getAttribute("aria-label") || "";
+          if (!srSenderName || !srTimeLabel) {
+            const srMeta = parseScreenReaderMeta(tc) || parseScreenReaderMeta(al);
+            if (srMeta) {
+              if (srMeta.sender && !srSenderName) srSenderName = srMeta.sender;
+              if (srMeta.time && !srTimeLabel) srTimeLabel = srMeta.time;
+              if (srMeta.isMine) {
+                isMine = true;
+                break;
+              }
+            }
+          }
+          if (OUTGOING_MARKER_REGEX.test(tc) || OUTGOING_MARKER_REGEX.test(al)) {
+            isMine = true;
+            break;
+          }
         }
       }
       if (!isMine) {
@@ -886,11 +982,23 @@ window.MGM_BRIDGE = (() => {
         }
       }
 
-      // Separate quoted reply vs actual body if there are multiple textParts
+      // Separate leading sender header & quoted reply vs actual message body
       let quotedText = "";
       let bodyLines = textParts.map((p) => p.text);
+
+      // Strip leading sender-name heading (e.g. nickname "ThangDBRR" rendered above the first bubble)
+      if (!isMine && bodyLines.length >= 1) {
+        const firstLine = bodyLines[0];
+        const matchesSenderLabel =
+          (srSenderName && firstLine === srSenderName) ||
+          (threadName && firstLine === threadName) ||
+          (rowSenderFromAlt && firstLine === rowSenderFromAlt);
+        if (matchesSenderLabel && (bodyLines.length >= 2 || attachments.length > 0)) {
+          bodyLines = bodyLines.slice(1);
+        }
+      }
+
       if (bodyLines.length >= 2) {
-        // Check if first line is a sender label or reply header
         if (
           /^(?:replied to|đã trả lời|you replied to|bạn đã trả lời)/i.test(bodyLines[0])
         ) {
@@ -900,17 +1008,16 @@ window.MGM_BRIDGE = (() => {
             bodyLines = [quotedText];
             quotedText = "";
           }
-        } else if (!isMine && bodyLines[0] === rowSenderFromAlt) {
-          bodyLines = bodyLines.slice(1);
         }
       }
 
       const bodyText = bodyLines.join("\n").trim();
       if (!bodyText && attachments.length === 0) continue;
 
+      // Prefer screen-reader nickname (consistent across rows) over avatar img.alt (real profile name)
       const senderName = isMine
         ? "__ME__"
-        : rowSenderFromAlt || threadName || "Contact";
+        : srSenderName || rowSenderFromAlt || threadName || "Contact";
 
       const keySeed = bodyText
         ? bodyText.slice(0, 12)
@@ -924,8 +1031,37 @@ window.MGM_BRIDGE = (() => {
         text: bodyText,
         quotedText,
         attachments,
-        timeLabel: currentTimeDivider
+        timeLabel: srTimeLabel || currentTimeDivider,
+        _srSender: srSenderName,
+        _altSender: rowSenderFromAlt
       });
+    }
+
+    // Unify incoming sender name in 1-on-1 chats (prevents nickname vs real profile name split)
+    if (messages.length > 0) {
+      const srSenders = new Set();
+      const altSenders = new Set();
+      for (const m of messages) {
+        if (m.isMine) continue;
+        if (m._srSender) srSenders.add(m._srSender);
+        if (m._altSender) altSenders.add(m._altSender);
+      }
+      const isSingleIncomingPeer =
+        Boolean(threadName) &&
+        !threadName.includes(",") &&
+        srSenders.size <= 1 &&
+        altSenders.size <= 1;
+      const canonicalPeer = isSingleIncomingPeer
+        ? Array.from(srSenders)[0] || threadName
+        : null;
+
+      for (const m of messages) {
+        if (!m.isMine && canonicalPeer) {
+          m.senderName = canonicalPeer;
+        }
+        delete m._srSender;
+        delete m._altSender;
+      }
     }
 
     return {

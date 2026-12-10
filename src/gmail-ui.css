@@ -1158,6 +1158,23 @@
   background: transparent;
 }
 
+.mgm-emoji-bar {
+  padding: 6px 16px 8px;
+  gap: 6px;
+  flex-wrap: wrap;
+  border-top: 1px solid #f1f3f4;
+}
+
+.mgm-emoji-pick {
+  font-size: 18px;
+  padding: 4px 6px !important;
+  border-radius: 6px;
+}
+
+.mgm-emoji-pick:hover {
+  background-color: rgba(60, 64, 67, 0.08);
+}
+
 .mgm-reply-footer {
   display: flex;
   align-items: center;
@@ -1576,6 +1593,14 @@
 #mgm-root.mgm-dark .mgm-reply-textarea,
 #mgm-root.mgm-dark .mgm-settings-header {
   color: #e3e3e3;
+}
+
+#mgm-root.mgm-dark .mgm-emoji-bar {
+  border-top-color: #3c4043;
+}
+
+#mgm-root.mgm-dark .mgm-emoji-pick:hover {
+  background-color: rgba(255, 255, 255, 0.08);
 }
 
 #mgm-root.mgm-dark .mgm-row-snippet,
