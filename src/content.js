@@ -160,7 +160,10 @@
       const thread = inThreadView
         ? window.MGM_BRIDGE.getActiveThread(conversations, main)
         : null;
-      window.MGM_RENDERER.updateData(conversations, thread);
+      const scrollState = inThreadView
+        ? null
+        : window.MGM_BRIDGE.getConversationsScrollState();
+      window.MGM_RENDERER.updateData(conversations, thread, scrollState);
       applyTabDisguise(window.MGM_RENDERER.getUnreadCount());
     } catch (err) {
       console.warn("[Mess2Mail] syncNow error:", err);
@@ -197,9 +200,9 @@
         window.MGM_BRIDGE.loadOlderMessages();
         scheduleSyncBurst([600, 1400]);
       },
-      onLoadOlderConversations: () => {
-        window.MGM_BRIDGE.loadOlderConversations();
-        scheduleSyncBurst([400, 1000]);
+      onLoadOlderConversations: (direction = "older") => {
+        window.MGM_BRIDGE.scrollConversations(direction);
+        scheduleSyncBurst([220, 650]);
       },
       onUpdateSettings: (partial) => {
         settings = { ...settings, ...partial };

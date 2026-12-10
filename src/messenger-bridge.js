@@ -1442,7 +1442,7 @@ window.MGM_BRIDGE = (() => {
     }
   }
 
-  function loadOlderConversations() {
+  function findSidebarScroller() {
     const sidebarCandidates = Array.from(
       document.querySelectorAll('[role="grid"], [role="navigation"], nav')
     ).filter((el) => isOutsideOverlay(el) && isSidebarContainer(el));
@@ -1471,13 +1471,35 @@ window.MGM_BRIDGE = (() => {
 
     const list = Array.from(scrollers);
     list.sort((a, b) => b.scrollHeight - a.scrollHeight);
-    const scroller = list[0];
-    if (scroller) {
-      scroller.scrollTop = scroller.scrollHeight;
-      scroller.dispatchEvent(new Event("scroll", { bubbles: true }));
-      return true;
+    return list[0] || null;
+  }
+
+  function getConversationsScrollState() {
+    const scroller = findSidebarScroller();
+    if (!scroller) return { canScrollNewer: false, canScrollOlder: false };
+    return {
+      canScrollNewer: scroller.scrollTop > 10,
+      canScrollOlder: scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight > 10
+    };
+  }
+
+  function scrollConversations(direction = "older") {
+    const scroller = findSidebarScroller();
+    if (!scroller) return false;
+    const step = Math.max(360, Math.round(scroller.clientHeight * 0.8));
+    if (direction === "top") {
+      scroller.scrollTop = 0;
+    } else if (direction === "newer") {
+      scroller.scrollTop = Math.max(0, scroller.scrollTop - step);
+    } else {
+      scroller.scrollTop = Math.min(scroller.scrollHeight, scroller.scrollTop + step);
     }
-    return false;
+    scroller.dispatchEvent(new Event("scroll", { bubbles: true }));
+    return true;
+  }
+
+  function loadOlderConversations() {
+    return scrollConversations("older");
   }
 
   function loadOlderMessages() {
@@ -1609,6 +1631,8 @@ window.MGM_BRIDGE = (() => {
     uploadFiles,
     loadOlderMessages,
     loadOlderConversations,
+    scrollConversations,
+    getConversationsScrollState,
     startObserving,
     getDebugInfo
   };

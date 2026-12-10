@@ -322,6 +322,7 @@
 .mgm-sidebar {
   width: 256px;
   min-width: 256px;
+  min-height: 0;
   display: flex;
   flex-direction: column;
   padding-top: 0;
@@ -329,6 +330,7 @@
   transition: width 0.18s ease, min-width 0.18s ease;
   overflow-y: auto;
   overflow-x: hidden;
+  overscroll-behavior: contain;
 }
 
 #mgm-root.sidebar-collapsed .mgm-sidebar {
@@ -477,6 +479,7 @@
 .mgm-main-card {
   flex: 1;
   min-width: 0;
+  min-height: 0;
   background-color: #ffffff;
   border-radius: 16px;
   margin-bottom: 16px;
@@ -555,8 +558,10 @@
 /* ---------- INBOX VIEW ---------- */
 .mgm-inbox-scroll {
   flex: 1;
+  min-height: 0;
   overflow-y: auto;
   overflow-x: hidden;
+  overscroll-behavior: contain;
 }
 
 /* Gmail Category Tabs (exact live mail.google.com: 253px x 56px, inset shadow) */
@@ -841,8 +846,10 @@
 /* ---------- THREAD VIEW (OPEN EMAIL) ---------- */
 .mgm-thread-scroll {
   flex: 1;
+  min-height: 0;
   overflow-y: auto;
   overflow-x: hidden;
+  overscroll-behavior: contain;
   padding: 0 24px 32px 16px;
   user-select: text;
 }
@@ -1388,7 +1395,9 @@
 
 .mgm-settings-body {
   flex: 1;
+  min-height: 0;
   overflow-y: auto;
+  overscroll-behavior: contain;
   padding: 14px 16px;
   display: flex;
   flex-direction: column;

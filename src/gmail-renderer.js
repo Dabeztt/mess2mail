@@ -32,6 +32,10 @@ window.MGM_RENDERER = (() => {
     threadLoadingSince: 0,
     threadRetried: false,
     hasRenderedMessagesForThread: false,
+    lastRenderedMsgCount: 0,
+    lastRenderedLastMsgId: "",
+    inboxCanNewer: false,
+    inboxCanOlder: true,
     threadRetryTimer: null,
     threadTimeoutTimer: null
   };
@@ -500,6 +504,7 @@ window.MGM_RENDERER = (() => {
       state.searchQuery = "";
       searchInput.value = "";
       searchClear.style.display = "none";
+      callbacks.onLoadOlderConversations("top");
       updateActiveNav();
       renderMainCard(true);
     });
@@ -558,6 +563,9 @@ window.MGM_RENDERER = (() => {
       item.addEventListener("click", () => {
         state.folder = item.getAttribute("data-folder");
         state.view = "inbox";
+        if (state.folder === "inbox") {
+          callbacks.onLoadOlderConversations("top");
+        }
         updateActiveNav();
         renderMainCard(true);
       });
@@ -637,8 +645,8 @@ window.MGM_RENDERER = (() => {
         </div>
         <div class="mgm-toolbar-right">
           <span class="mgm-page-range" id="mgm-inbox-range">${escapeHtml(rangeText)}</span>
-          <button class="mgm-icon-btn sm mgm-toolbar-disabled" title="Newer">${ICONS.chevronLeft}</button>
-          <button class="mgm-icon-btn sm" id="mgm-inbox-older" title="Older">${ICONS.chevronRight}</button>
+          <button class="mgm-icon-btn sm ${state.inboxCanNewer ? "" : "mgm-toolbar-disabled"}" id="mgm-inbox-newer" title="Newer">${ICONS.chevronLeft}</button>
+          <button class="mgm-icon-btn sm ${state.inboxCanOlder ? "" : "mgm-toolbar-disabled"}" id="mgm-inbox-older" title="Older">${ICONS.chevronRight}</button>
           <div class="mgm-split-btn" style="margin-left:4px;">
             <button class="mgm-icon-btn sm" title="Input tools">${ICONS.keyboard}</button>
             <button class="mgm-caret-tiny" title="Input tools options">${ICONS.arrowDropDown}</button>
@@ -710,28 +718,28 @@ window.MGM_RENDERER = (() => {
     });
 
     mainCard.querySelector("#mgm-refresh-btn").addEventListener("click", () => {
+      callbacks.onLoadOlderConversations("top");
       callbacks.onRefresh();
       showToast(t("syncToast"));
     });
 
-    const olderConvBtn = mainCard.querySelector("#mgm-inbox-older");
-    if (olderConvBtn) {
-      olderConvBtn.addEventListener("click", () => {
-        callbacks.onLoadOlderConversations();
+    const newerConvBtn = mainCard.querySelector("#mgm-inbox-newer");
+    if (newerConvBtn) {
+      newerConvBtn.addEventListener("click", () => {
+        if (!state.inboxCanNewer) return;
+        callbacks.onLoadOlderConversations("newer");
+        const scroller = mainCard.querySelector(".mgm-inbox-scroll");
+        if (scroller) scroller.scrollTop = 0;
       });
     }
 
-    const inboxScroll = mainCard.querySelector(".mgm-inbox-scroll");
-    if (inboxScroll) {
-      let lastLoadMoreAt = 0;
-      inboxScroll.addEventListener("scroll", () => {
-        if (inboxScroll.scrollHeight - inboxScroll.scrollTop - inboxScroll.clientHeight < 120) {
-          const now = Date.now();
-          if (now - lastLoadMoreAt > 1200) {
-            lastLoadMoreAt = now;
-            callbacks.onLoadOlderConversations();
-          }
-        }
+    const olderConvBtn = mainCard.querySelector("#mgm-inbox-older");
+    if (olderConvBtn) {
+      olderConvBtn.addEventListener("click", () => {
+        if (!state.inboxCanOlder) return;
+        callbacks.onLoadOlderConversations("older");
+        const scroller = mainCard.querySelector(".mgm-inbox-scroll");
+        if (scroller) scroller.scrollTop = 0;
       });
     }
 
@@ -902,6 +910,8 @@ window.MGM_RENDERER = (() => {
     state.view = "thread";
     state.replyOpen = true;
     state.hasRenderedMessagesForThread = false;
+    state.lastRenderedMsgCount = 0;
+    state.lastRenderedLastMsgId = "";
     state.collapsedCardKeys.clear();
     state.thread = {
       id: threadId,
@@ -1397,8 +1407,12 @@ window.MGM_RENDERER = (() => {
 
     if (!force && sig === state.lastThreadSig) return;
     const wasNearBottom =
-      scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 140;
+      scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 48;
     const isFirstMessageRender = !state.hasRenderedMessagesForThread;
+    const nextLastMsgId = msgs.length > 0 ? msgs[msgs.length - 1].id : "";
+    const hasNewIncomingBottomMsg =
+      msgs.length > state.lastRenderedMsgCount ||
+      (Boolean(nextLastMsgId) && nextLastMsgId !== state.lastRenderedLastMsgId);
     state.lastThreadSig = sig;
 
     if (msgs.length === 0) {
@@ -1489,7 +1503,9 @@ window.MGM_RENDERER = (() => {
       .join("");
 
     state.hasRenderedMessagesForThread = true;
-    if (isFirstMessageRender || wasNearBottom) {
+    state.lastRenderedMsgCount = msgs.length;
+    state.lastRenderedLastMsgId = nextLastMsgId;
+    if (isFirstMessageRender || (wasNearBottom && hasNewIncomingBottomMsg)) {
       scroller.scrollTop = scroller.scrollHeight;
     }
   }
@@ -1684,8 +1700,12 @@ window.MGM_RENDERER = (() => {
   }
 
   /* ======================== DATA SYNC ENTRYPOINT ======================== */
-  function updateData(conversations, thread) {
+  function updateData(conversations, thread, scrollState = null) {
     state.conversations = conversations || [];
+    if (scrollState) {
+      state.inboxCanNewer = Boolean(scrollState.canScrollNewer);
+      state.inboxCanOlder = Boolean(scrollState.canScrollOlder);
+    }
     if (thread !== null && thread !== undefined) {
       const incomingThread = thread;
 
@@ -1706,6 +1726,8 @@ window.MGM_RENDERER = (() => {
         ) {
           state.activeThreadId = incomingThread.id;
           state.hasRenderedMessagesForThread = false;
+          state.lastRenderedMsgCount = 0;
+          state.lastRenderedLastMsgId = "";
         }
         state.thread = incomingThread;
         if (state.thread.messages && state.thread.messages.length > 0) {
@@ -1723,6 +1745,10 @@ window.MGM_RENDERER = (() => {
     updateSidebarBadges();
 
     if (state.view === "inbox") {
+      const newerBtn = rootEl.querySelector("#mgm-inbox-newer");
+      const olderBtn = rootEl.querySelector("#mgm-inbox-older");
+      if (newerBtn) newerBtn.classList.toggle("mgm-toolbar-disabled", !state.inboxCanNewer);
+      if (olderBtn) olderBtn.classList.toggle("mgm-toolbar-disabled", !state.inboxCanOlder);
       renderInboxRows(false);
     } else {
       renderThreadMessages(false);
