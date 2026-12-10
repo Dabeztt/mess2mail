@@ -188,14 +188,18 @@
         scheduleSyncBurst([250, 700]);
         return ok;
       },
-      onUploadFiles: async (files) => {
-        const ok = await window.MGM_BRIDGE.uploadFiles(files);
-        scheduleSyncBurst([900, 1800]);
+      onUploadFiles: async (files, captionText = "") => {
+        const ok = await window.MGM_BRIDGE.uploadFiles(files, captionText);
+        scheduleSyncBurst([600, 1400, 2600]);
         return ok;
       },
       onLoadOlder: () => {
         window.MGM_BRIDGE.loadOlderMessages();
         scheduleSyncBurst([600, 1400]);
+      },
+      onLoadOlderConversations: () => {
+        window.MGM_BRIDGE.loadOlderConversations();
+        scheduleSyncBurst([400, 1000]);
       },
       onUpdateSettings: (partial) => {
         settings = { ...settings, ...partial };
@@ -278,7 +282,17 @@
       toggleEnabled();
     } else if (e.key === "Escape") {
       const lb = document.getElementById("mgm-lightbox-host");
-      if (lb && lb.innerHTML) lb.innerHTML = "";
+      if (lb && lb.innerHTML) {
+        lb.innerHTML = "";
+        return;
+      }
+      const emojiBar = document.getElementById("mgm-emoji-bar");
+      if (emojiBar && emojiBar.style.display !== "none") {
+        emojiBar.style.display = "none";
+        return;
+      }
+      const closeDrawer = document.getElementById("mgm-close-drawer");
+      if (closeDrawer) closeDrawer.click();
     }
   });
 

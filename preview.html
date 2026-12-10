@@ -356,8 +356,25 @@
           setTimeout(syncDemo, 100);
           return ok;
         },
-        onUploadFiles: async () => true,
+        onUploadFiles: async (files, caption) => {
+          const list = Array.from(files || []);
+          for (const f of list) {
+            const isImg = (f.type || "").startsWith("image/");
+            const url = isImg ? URL.createObjectURL(f) : "";
+            MOCK_DB[currentMockId].messages.push({
+              mine: true,
+              text: caption || (isImg ? "" : f.name),
+              img: url
+            });
+            caption = "";
+          }
+          MOCK_DB[currentMockId].time = "Vừa xong";
+          renderMockMessenger();
+          setTimeout(syncDemo, 80);
+          return true;
+        },
         onLoadOlder: () => {},
+        onLoadOlderConversations: () => {},
         onUpdateSettings: (partial) => Object.assign(settings, partial),
         onToggleExtension: () => {
           enabled = !enabled;

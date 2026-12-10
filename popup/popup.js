@@ -75,11 +75,22 @@ chrome.storage.sync.get(DEFAULT_SETTINGS, (items) => {
   renderStatus(s.enabled);
 });
 
+let emailDebounce = null;
 Object.values(els).forEach((el) => {
   if (!el || el === els.statusPill) return;
-  el.addEventListener("change", () => {
+  const apply = () => {
     const next = readFromUI();
     renderStatus(next.enabled);
     broadcastSettings(next);
-  });
+  };
+  el.addEventListener("change", apply);
+  if (el === els.email) {
+    el.addEventListener("input", () => {
+      if (emailDebounce) clearTimeout(emailDebounce);
+      emailDebounce = setTimeout(() => {
+        emailDebounce = null;
+        apply();
+      }, 250);
+    });
+  }
 });

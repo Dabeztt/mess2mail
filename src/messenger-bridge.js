@@ -726,6 +726,7 @@ window.MGM_BRIDGE = (() => {
       let rowSenderFromAlt = "";
 
       const seenImgSrcs = new Set();
+      let standaloneEmoji = "";
 
       for (let i = 0; i < imgs.length; i++) {
         const img = imgs[i];
@@ -738,16 +739,23 @@ window.MGM_BRIDGE = (() => {
           h = rect.height || h;
         }
         const alt = (img.getAttribute("alt") || "").trim();
+        const isPureEmojiAlt = Boolean(alt && /^[\p{Emoji}\uFE0F\u200D\s]+$/u.test(alt));
 
         // Tiny emoji inside text (<= 24px)
         if (w > 0 && w <= 24 && h <= 24) continue;
+
+        // Large standalone emoji (25px - 44px with pure emoji alt) - never treat as avatar
+        if (isPureEmojiAlt && w <= 44 && h <= 44) {
+          standaloneEmoji += alt;
+          continue;
+        }
 
         // Small sender avatar (24px - 38px) positioned near left side
         if (w >= 24 && w <= 38 && h >= 24 && h <= 38) {
           if (!rect) rect = img.getBoundingClientRect();
           if (rect.left < mainRect.left + 90) {
             rowSenderAvatar = img.src;
-            if (alt && alt.length > 1 && alt.length < 50 && !/^[\p{Emoji}\s]+$/u.test(alt)) {
+            if (alt && alt.length > 1 && alt.length < 50 && !isPureEmojiAlt) {
               rowSenderFromAlt = alt;
             }
           }
@@ -934,6 +942,26 @@ window.MGM_BRIDGE = (() => {
           if (centered) {
             currentTimeDivider = candidate;
             continue;
+          }
+        }
+      }
+
+      // Fallback for standalone large emoji or classic Messenger SVG thumbs-up like
+      if (textParts.length === 0 && attachments.length === 0) {
+        if (standaloneEmoji) {
+          textParts.push({ text: standaloneEmoji, el: row });
+        } else {
+          const svgs = row.querySelectorAll("svg[aria-label]");
+          for (let i = 0; i < svgs.length; i++) {
+            const label = svgs[i].getAttribute("aria-label") || "";
+            if (/(?:thumbs up|ngón cái|like, thumbs up)/i.test(label)) {
+              const r = svgs[i].getBoundingClientRect();
+              if (r.width >= 24 || r.height >= 24) {
+                textParts.push({ text: "👍", el: svgs[i] });
+                if (!primaryBubbleEl) primaryBubbleEl = svgs[i];
+                break;
+              }
+            }
           }
         }
       }
@@ -1186,13 +1214,9 @@ window.MGM_BRIDGE = (() => {
     return null;
   }
 
-  async function sendMessage(rawText) {
+  async function insertTextIntoEditor(editor, rawText) {
     const text = String(rawText || "").replace(/\r\n/g, "\n").trim();
-    if (!text) return false;
-
-    const main = findMainElement() || document;
-    const editor = findComposer(main);
-    if (!editor) return false;
+    if (!text || !editor) return false;
 
     editor.focus();
 
@@ -1265,10 +1289,19 @@ window.MGM_BRIDGE = (() => {
       await new Promise((r) => setTimeout(r, 45));
     }
 
-    // If editor never accepted the text (e.g. disconnected composer), fail cleanly so caller keeps draft
-    if (!(editor.textContent || "").trim() && !inserted) {
-      return false;
-    }
+    return Boolean((editor.textContent || "").trim()) || inserted;
+  }
+
+  async function sendMessage(rawText) {
+    const text = String(rawText || "").replace(/\r\n/g, "\n").trim();
+    if (!text) return false;
+
+    const main = findMainElement() || document;
+    const editor = findComposer(main);
+    if (!editor) return false;
+
+    const ok = await insertTextIntoEditor(editor, text);
+    if (!ok) return false;
 
     // Wait briefly for Meta to swap Like -> Send button after text enters Lexical
     const sendBtn = await waitForSendButton(main, 210);
@@ -1302,11 +1335,35 @@ window.MGM_BRIDGE = (() => {
     return false;
   }
 
-  async function uploadFiles(fileList) {
+  function dispatchFilePasteToComposer(editor, files) {
+    if (!editor || !files || files.length === 0) return false;
+    try {
+      editor.focus();
+      const dt = new DataTransfer();
+      for (const f of files) dt.items.add(f);
+      const pasteEvt = new ClipboardEvent("paste", {
+        clipboardData: dt,
+        bubbles: true,
+        cancelable: true
+      });
+      editor.dispatchEvent(pasteEvt);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  async function uploadFiles(fileList, captionText = "") {
     const main = findMainElement() || document;
-    const inputs = Array.from(main.querySelectorAll('input[type="file"]')).filter(
-      (el) => isOutsideOverlay(el) && !el.closest('[aria-hidden="true"]')
-    );
+    const files = fileList ? Array.from(fileList) : [];
+    // Note: Meta often marks the real hidden <input type="file"> with aria-hidden="true"
+    // so only filter out overlay inputs (and skip sidebar inputs when falling back to document)
+    let inputs = Array.from(main.querySelectorAll('input[type="file"]')).filter(isOutsideOverlay);
+    if (inputs.length === 0 && main !== document) {
+      inputs = Array.from(document.querySelectorAll('input[type="file"]')).filter(
+        (el) => isOutsideOverlay(el) && !el.closest('[role="banner"]')
+      );
+    }
     // Prefer multi-file / general attachment input over avatar-only inputs
     inputs.sort((a, b) => {
       const score = (inp) =>
@@ -1314,48 +1371,113 @@ window.MGM_BRIDGE = (() => {
       return score(b) - score(a);
     });
     const fileInput = inputs[0];
-    if (!fileInput) return false;
+    const editor = findComposer(main);
 
-    if (fileList && fileList.length > 0) {
-      try {
-        const dt = new DataTransfer();
-        for (const f of fileList) dt.items.add(f);
-        fileInput.files = dt.files;
-        fileInput.dispatchEvent(new Event("change", { bubbles: true }));
-        fileInput.dispatchEvent(new Event("input", { bubbles: true }));
-
-        // Poll until Messenger finishes building attachment preview & exposes Send button (up to 6s)
-        const start = Date.now();
-        await new Promise((r) => setTimeout(r, 350));
-        let readyBtn = null;
-        while (Date.now() - start < 6000) {
-          readyBtn = findSendButton(main);
-          if (readyBtn || hasAttachmentPreview(main)) {
-            await new Promise((r) => setTimeout(r, 150));
-            readyBtn = findSendButton(main) || readyBtn;
-            break;
-          }
-          await new Promise((r) => setTimeout(r, 250));
-        }
-
-        if (readyBtn) {
-          readyBtn.click();
-          return true;
-        }
-        const editor = findComposer(main);
-        if (editor) {
-          dispatchEnterKey(editor, false);
-          return true;
-        }
-        return false;
-      } catch {
+    if (files.length === 0) {
+      if (fileInput) {
         fileInput.click();
         return true;
       }
+      return false;
     }
 
-    fileInput.click();
-    return true;
+    if (!fileInput && !editor) return false;
+
+    try {
+      let pastedFallbackTried = false;
+
+      if (fileInput) {
+        const dt = new DataTransfer();
+        for (const f of files) dt.items.add(f);
+        fileInput.files = dt.files;
+        fileInput.dispatchEvent(new Event("change", { bubbles: true }));
+        fileInput.dispatchEvent(new Event("input", { bubbles: true }));
+      } else if (editor) {
+        pastedFallbackTried = dispatchFilePasteToComposer(editor, files);
+      }
+
+      // Poll until Messenger finishes building attachment preview & exposes Send button (up to 6s)
+      const start = Date.now();
+      await new Promise((r) => setTimeout(r, 320));
+      let readyBtn = null;
+      while (Date.now() - start < 6000) {
+        readyBtn = findSendButton(main);
+        if (readyBtn || hasAttachmentPreview(main)) {
+          await new Promise((r) => setTimeout(r, 150));
+          readyBtn = findSendButton(main) || readyBtn;
+          break;
+        }
+        // If fileInput didn't trigger a preview within 900ms, try pasting files directly into Lexical composer
+        if (!pastedFallbackTried && editor && Date.now() - start >= 900) {
+          pastedFallbackTried = dispatchFilePasteToComposer(editor, files);
+        }
+        await new Promise((r) => setTimeout(r, 240));
+      }
+
+      const trimmedCaption = String(captionText || "").trim();
+      if (trimmedCaption) {
+        const liveEditor = findComposer(main) || editor;
+        if (liveEditor) {
+          await insertTextIntoEditor(liveEditor, trimmedCaption);
+          readyBtn = (await waitForSendButton(main, 200)) || readyBtn;
+        }
+      }
+
+      if (readyBtn) {
+        readyBtn.click();
+        return true;
+      }
+      const liveEditor = findComposer(main) || editor;
+      if (liveEditor) {
+        dispatchEnterKey(liveEditor, false);
+        return true;
+      }
+      return false;
+    } catch {
+      if (fileInput) {
+        fileInput.click();
+        return true;
+      }
+      return false;
+    }
+  }
+
+  function loadOlderConversations() {
+    const sidebarCandidates = Array.from(
+      document.querySelectorAll('[role="grid"], [role="navigation"], nav')
+    ).filter((el) => isOutsideOverlay(el) && isSidebarContainer(el));
+
+    const scrollers = new Set();
+    const isScrollable = (el) => {
+      if (!el || !isOutsideOverlay(el)) return false;
+      const st = window.getComputedStyle(el);
+      return (
+        (st.overflowY === "auto" || st.overflowY === "scroll") &&
+        el.scrollHeight > el.clientHeight + 20
+      );
+    };
+
+    for (const root of sidebarCandidates) {
+      let up = root;
+      while (up && up !== document.body && up !== document.documentElement) {
+        if (isScrollable(up)) scrollers.add(up);
+        up = up.parentElement;
+      }
+      const divs = root.querySelectorAll("div");
+      for (let i = 0; i < divs.length; i++) {
+        if (isScrollable(divs[i])) scrollers.add(divs[i]);
+      }
+    }
+
+    const list = Array.from(scrollers);
+    list.sort((a, b) => b.scrollHeight - a.scrollHeight);
+    const scroller = list[0];
+    if (scroller) {
+      scroller.scrollTop = scroller.scrollHeight;
+      scroller.dispatchEvent(new Event("scroll", { bubbles: true }));
+      return true;
+    }
+    return false;
   }
 
   function loadOlderMessages() {
@@ -1486,6 +1608,7 @@ window.MGM_BRIDGE = (() => {
     sendMessage,
     uploadFiles,
     loadOlderMessages,
+    loadOlderConversations,
     startObserving,
     getDebugInfo
   };

@@ -22,6 +22,7 @@ window.MGM_RENDERER = (() => {
     selectedIds: new Set(),
     starredIds: new Set(loadJsonArray("mgm_starred")),
     collapsedCardKeys: new Set(),
+    pendingFiles: [],
     replyOpen: true,
     settings: { ...globalThis.MGM_DEFAULT_SETTINGS },
     lastInboxSig: "",
@@ -40,6 +41,7 @@ window.MGM_RENDERER = (() => {
     onSendMessage: async () => false,
     onUploadFiles: async () => false,
     onLoadOlder: () => {},
+    onLoadOlderConversations: () => {},
     onUpdateSettings: () => {},
     onToggleExtension: () => {},
     onRefresh: () => {}
@@ -77,6 +79,21 @@ window.MGM_RENDERER = (() => {
     const s = String(url || "").trim();
     if (/^(?:https?:|blob:|data:image\/)/i.test(s)) return s;
     return "";
+  }
+
+  function linkifyText(str) {
+    const escaped = escapeHtml(str);
+    return escaped.replace(/https?:\/\/[^\s<>"']+/gi, (raw) => {
+      // Strip common trailing punctuation outside URL
+      let url = raw;
+      let trailing = "";
+      while (/[.,;:!?)}\]]$/.test(url)) {
+        trailing = url.slice(-1) + trailing;
+        url = url.slice(0, -1);
+      }
+      if (!url) return raw;
+      return `<a class="mgm-msg-link" href="${url}" target="_blank" rel="noopener noreferrer">${url}</a>${trailing}`;
+    });
   }
 
   function t(key) {
@@ -198,8 +215,131 @@ window.MGM_RENDERER = (() => {
     }
   }
 
+  function formatFileSize(bytes) {
+    const n = Number(bytes || 0);
+    if (n < 1024) return `${n} B`;
+    if (n < 1024 * 1024) return `${Math.max(1, Math.round(n / 1024))} KB`;
+    return `${(n / (1024 * 1024)).toFixed(1)} MB`;
+  }
+
+  function clearPendingFiles() {
+    for (const item of state.pendingFiles) {
+      if (item.previewUrl) {
+        try {
+          URL.revokeObjectURL(item.previewUrl);
+        } catch {
+          // ignore
+        }
+      }
+    }
+    state.pendingFiles = [];
+  }
+
+  function normalizeClipboardFile(file, idx) {
+    if (!file) return null;
+    const rawName = (file.name || "").trim();
+    const isImage = (file.type || "").startsWith("image/");
+    if (rawName && rawName.toLowerCase() !== "image.png") return file;
+    const ext = isImage ? (file.type.split("/")[1] || "png").replace(/[^a-z0-9]/gi, "") || "png" : "bin";
+    const stamp = String(Date.now()).slice(-5);
+    const cleanName = isImage ? `IMG_${stamp}_${idx + 1}.${ext}` : rawName || `file_${stamp}_${idx + 1}`;
+    try {
+      return new File([file], cleanName, { type: file.type || "application/octet-stream" });
+    } catch {
+      return file;
+    }
+  }
+
+  function addPendingFiles(fileList) {
+    const incoming = Array.from(fileList || []).filter(Boolean);
+    if (incoming.length === 0) return 0;
+
+    let added = 0;
+    for (let i = 0; i < incoming.length; i++) {
+      if (state.pendingFiles.length >= 10) break;
+      const file = normalizeClipboardFile(incoming[i], state.pendingFiles.length + i);
+      if (!file) continue;
+      const isImage = (file.type || "").startsWith("image/");
+      let previewUrl = "";
+      if (isImage) {
+        try {
+          previewUrl = URL.createObjectURL(file);
+        } catch {
+          previewUrl = "";
+        }
+      }
+      state.pendingFiles.push({
+        id: `pf_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+        file,
+        name: file.name || "attachment",
+        size: file.size || 0,
+        isImage,
+        previewUrl
+      });
+      added++;
+    }
+
+    if (added > 0) {
+      renderPendingAttachments();
+      const ta = rootEl && rootEl.querySelector("#mgm-reply-textarea");
+      if (ta) ta.focus();
+    }
+    return added;
+  }
+
+  function removePendingFile(pendingId) {
+    const idx = state.pendingFiles.findIndex((f) => f.id === pendingId);
+    if (idx < 0) return;
+    const [removed] = state.pendingFiles.splice(idx, 1);
+    if (removed && removed.previewUrl) {
+      try {
+        URL.revokeObjectURL(removed.previewUrl);
+      } catch {
+        // ignore
+      }
+    }
+    renderPendingAttachments();
+  }
+
+  function renderPendingAttachments() {
+    if (!rootEl) return;
+    const host = rootEl.querySelector("#mgm-pending-attachments");
+    if (!host) return;
+
+    if (state.pendingFiles.length === 0) {
+      host.style.display = "none";
+      host.innerHTML = "";
+      return;
+    }
+
+    host.style.display = "flex";
+    host.innerHTML = state.pendingFiles
+      .map((item) => {
+        const showThumb = item.isImage && item.previewUrl && !state.settings.stealthMedia;
+        const previewAttr = item.isImage && item.previewUrl
+          ? `data-pending-preview="${escapeHtml(item.previewUrl)}"`
+          : "";
+        return `
+          <div class="mgm-pending-chip" data-pending-id="${escapeHtml(item.id)}">
+            ${
+              showThumb
+                ? `<img class="mgm-pending-thumb" src="${escapeHtml(item.previewUrl)}" alt="" ${previewAttr} />`
+                : `<span class="mgm-pending-badge ${item.isImage ? "img" : "doc"}" ${previewAttr}>${item.isImage ? "IMG" : "FILE"}</span>`
+            }
+            <span class="mgm-pending-meta" ${previewAttr}>
+              <span class="mgm-pending-name">${escapeHtml(item.name)}</span>
+              <span class="mgm-pending-size">${escapeHtml(formatFileSize(item.size))}</span>
+            </span>
+            <button type="button" class="mgm-pending-remove" data-remove-pending="${escapeHtml(item.id)}" title="${escapeHtml(t("removeAttachment"))}">&times;</button>
+          </div>
+        `;
+      })
+      .join("");
+  }
+
   function unmount() {
     clearThreadWatchTimers();
+    clearPendingFiles();
     if (state.toastTimer) {
       clearTimeout(state.toastTimer);
       state.toastTimer = null;
@@ -423,11 +563,11 @@ window.MGM_RENDERER = (() => {
       });
     });
 
-    rootEl.querySelector("#mgm-file-picker").addEventListener("change", async (e) => {
+    rootEl.querySelector("#mgm-file-picker").addEventListener("change", (e) => {
       const files = e.target.files;
       if (files && files.length > 0) {
-        const ok = await callbacks.onUploadFiles(files);
-        showToast(ok ? t("sentToast") : t("uploadFailedToast"));
+        const added = addPendingFiles(files);
+        if (added > 0) showToast(t("pastedToast"));
         e.target.value = "";
       }
     });
@@ -498,7 +638,7 @@ window.MGM_RENDERER = (() => {
         <div class="mgm-toolbar-right">
           <span class="mgm-page-range" id="mgm-inbox-range">${escapeHtml(rangeText)}</span>
           <button class="mgm-icon-btn sm mgm-toolbar-disabled" title="Newer">${ICONS.chevronLeft}</button>
-          <button class="mgm-icon-btn sm" title="Older">${ICONS.chevronRight}</button>
+          <button class="mgm-icon-btn sm" id="mgm-inbox-older" title="Older">${ICONS.chevronRight}</button>
           <div class="mgm-split-btn" style="margin-left:4px;">
             <button class="mgm-icon-btn sm" title="Input tools">${ICONS.keyboard}</button>
             <button class="mgm-caret-tiny" title="Input tools options">${ICONS.arrowDropDown}</button>
@@ -573,6 +713,27 @@ window.MGM_RENDERER = (() => {
       callbacks.onRefresh();
       showToast(t("syncToast"));
     });
+
+    const olderConvBtn = mainCard.querySelector("#mgm-inbox-older");
+    if (olderConvBtn) {
+      olderConvBtn.addEventListener("click", () => {
+        callbacks.onLoadOlderConversations();
+      });
+    }
+
+    const inboxScroll = mainCard.querySelector(".mgm-inbox-scroll");
+    if (inboxScroll) {
+      let lastLoadMoreAt = 0;
+      inboxScroll.addEventListener("scroll", () => {
+        if (inboxScroll.scrollHeight - inboxScroll.scrollTop - inboxScroll.clientHeight < 120) {
+          const now = Date.now();
+          if (now - lastLoadMoreAt > 1200) {
+            lastLoadMoreAt = now;
+            callbacks.onLoadOlderConversations();
+          }
+        }
+      });
+    }
 
     mainCard.querySelectorAll(".mgm-tab").forEach((tabEl) => {
       tabEl.addEventListener("click", () => {
@@ -736,6 +897,7 @@ window.MGM_RENDERER = (() => {
 
   function openThreadView(threadId) {
     const existingConv = state.conversations.find((c) => c.id === threadId);
+    clearPendingFiles();
     state.activeThreadId = threadId;
     state.view = "thread";
     state.replyOpen = true;
@@ -841,6 +1003,8 @@ window.MGM_RENDERER = (() => {
             placeholder="${escapeHtml(t("replyPlaceholder"))}"
           ></textarea>
 
+          <div class="mgm-pending-attachments" id="mgm-pending-attachments" style="display:none;"></div>
+
           <div class="mgm-emoji-bar" id="mgm-emoji-bar" style="display:none;">
             ${["👍", "😊", "😂", "❤️", "🙏", "🔥", "👏", "😅", "🎉", "👌", "😢", "😮"]
               .map((em) => `<button type="button" class="mgm-emoji-pick">${em}</button>`)
@@ -871,6 +1035,7 @@ window.MGM_RENDERER = (() => {
 
     mainCard.querySelector("#mgm-back-btn").addEventListener("click", () => {
       clearThreadWatchTimers();
+      clearPendingFiles();
       state.view = "inbox";
       renderMainCard(true);
     });
@@ -915,18 +1080,106 @@ window.MGM_RENDERER = (() => {
     mainCard.querySelector("#mgm-open-reply-btn").addEventListener("click", openReply);
     mainCard.querySelector("#mgm-open-forward-btn").addEventListener("click", openReply);
 
+    const replyBox = mainCard.querySelector("#mgm-reply-box");
     const textarea = mainCard.querySelector("#mgm-reply-textarea");
     const sendBtnEl = mainCard.querySelector("#mgm-reply-send");
+    const pendingHost = mainCard.querySelector("#mgm-pending-attachments");
+    renderPendingAttachments();
+
+    pendingHost.addEventListener("click", (e) => {
+      const rmBtn = e.target.closest("[data-remove-pending]");
+      if (rmBtn) {
+        e.stopPropagation();
+        removePendingFile(rmBtn.getAttribute("data-remove-pending"));
+        return;
+      }
+      const prev = e.target.closest("[data-pending-preview]");
+      if (prev) {
+        openLightbox("image", prev.getAttribute("data-pending-preview"));
+      }
+    });
+
+    // Support Ctrl+V image / file paste anywhere inside the thread view (messages or reply box)
+    const threadScroll = mainCard.querySelector("#mgm-thread-scroll");
+    const handlePasteFiles = (e) => {
+      if (e.target && e.target.closest("input")) return;
+      const cd = e.clipboardData;
+      if (!cd) return;
+      const plainText = (cd.getData("text/plain") || "").trim();
+      const pasted = [];
+      if (cd.items && cd.items.length > 0) {
+        for (let i = 0; i < cd.items.length; i++) {
+          if (cd.items[i].kind === "file") {
+            const f = cd.items[i].getAsFile();
+            if (f) pasted.push(f);
+          }
+        }
+      }
+      if (pasted.length === 0 && cd.files && cd.files.length > 0) {
+        for (let i = 0; i < cd.files.length; i++) pasted.push(cd.files[i]);
+      }
+      const plainIsJustFilename =
+        Boolean(plainText) && pasted.length === 1 && pasted[0].name === plainText;
+      if (pasted.length > 0 && (!plainText || plainIsJustFilename)) {
+        e.preventDefault();
+        if (!state.replyOpen) openReply();
+        const added = addPendingFiles(pasted);
+        if (added > 0) showToast(t("pastedToast"));
+      }
+    };
+    threadScroll.addEventListener("paste", handlePasteFiles);
+
+    // Support dragging & dropping images/files directly into the reply box
+    let dragDepth = 0;
+    replyBox.addEventListener("dragenter", (e) => {
+      if (e.dataTransfer && Array.from(e.dataTransfer.types || []).includes("Files")) {
+        e.preventDefault();
+        dragDepth++;
+        replyBox.classList.add("drag-over");
+      }
+    });
+    replyBox.addEventListener("dragover", (e) => {
+      if (e.dataTransfer && Array.from(e.dataTransfer.types || []).includes("Files")) {
+        e.preventDefault();
+      }
+    });
+    replyBox.addEventListener("dragleave", () => {
+      dragDepth = Math.max(0, dragDepth - 1);
+      if (dragDepth === 0) replyBox.classList.remove("drag-over");
+    });
+    replyBox.addEventListener("drop", (e) => {
+      dragDepth = 0;
+      replyBox.classList.remove("drag-over");
+      const files = e.dataTransfer && e.dataTransfer.files;
+      if (files && files.length > 0) {
+        e.preventDefault();
+        const added = addPendingFiles(files);
+        if (added > 0) showToast(t("pastedToast"));
+      }
+    });
+
     let isSending = false;
     const doSend = async () => {
       if (isSending) return;
       const val = textarea.value.trim();
-      if (!val) return;
+      const hasFiles = state.pendingFiles.length > 0;
+      if (!val && !hasFiles) return;
       isSending = true;
       if (sendBtnEl) sendBtnEl.disabled = true;
       textarea.value = "";
       try {
-        const ok = await callbacks.onSendMessage(val);
+        let ok = false;
+        if (hasFiles) {
+          const filesToSend = state.pendingFiles.map((item) => item.file);
+          ok = await callbacks.onUploadFiles(filesToSend, val);
+          if (ok) {
+            clearPendingFiles();
+            renderPendingAttachments();
+          }
+        } else {
+          ok = await callbacks.onSendMessage(val);
+        }
+
         if (ok) {
           showToast(t("sentToast"));
           setTimeout(() => {
@@ -935,18 +1188,25 @@ window.MGM_RENDERER = (() => {
           }, 250);
         } else {
           textarea.value = val;
-          showToast(t("sendFailedToast"));
+          showToast(hasFiles ? t("uploadFailedToast") : t("sendFailedToast"));
         }
       } catch {
         textarea.value = val;
-        showToast(t("sendFailedToast"));
+        showToast(hasFiles ? t("uploadFailedToast") : t("sendFailedToast"));
       } finally {
         isSending = false;
         if (sendBtnEl && sendBtnEl.isConnected) sendBtnEl.disabled = false;
       }
     };
 
+    const autoSizeTextarea = () => {
+      textarea.style.height = "auto";
+      textarea.style.height = `${Math.min(220, Math.max(86, textarea.scrollHeight))}px`;
+    };
+    textarea.addEventListener("input", autoSizeTextarea);
+
     textarea.addEventListener("keydown", (e) => {
+      if (e.isComposing || e.keyCode === 229) return;
       if (e.key === "Enter") {
         if (state.settings.enterToSend && !e.shiftKey) {
           e.preventDefault();
@@ -960,12 +1220,15 @@ window.MGM_RENDERER = (() => {
 
     mainCard.querySelector("#mgm-reply-send").addEventListener("click", doSend);
 
-    const triggerPick = () => {
+    const triggerPick = (accept) => {
       const picker = rootEl.querySelector("#mgm-file-picker");
-      if (picker) picker.click();
+      if (picker) {
+        picker.accept = accept || "";
+        picker.click();
+      }
     };
-    mainCard.querySelector("#mgm-reply-attach").addEventListener("click", triggerPick);
-    mainCard.querySelector("#mgm-reply-photo").addEventListener("click", triggerPick);
+    mainCard.querySelector("#mgm-reply-attach").addEventListener("click", () => triggerPick(""));
+    mainCard.querySelector("#mgm-reply-photo").addEventListener("click", () => triggerPick("image/*,video/*"));
 
     const emojiBar = mainCard.querySelector("#mgm-emoji-bar");
     mainCard.querySelector("#mgm-reply-emoji").addEventListener("click", () => {
@@ -973,13 +1236,25 @@ window.MGM_RENDERER = (() => {
     });
     emojiBar.querySelectorAll(".mgm-emoji-pick").forEach((btn) => {
       btn.addEventListener("click", () => {
-        textarea.value += btn.textContent;
+        const em = btn.textContent || "";
+        const start = typeof textarea.selectionStart === "number" ? textarea.selectionStart : textarea.value.length;
+        const end = typeof textarea.selectionEnd === "number" ? textarea.selectionEnd : textarea.value.length;
+        textarea.value = textarea.value.slice(0, start) + em + textarea.value.slice(end);
+        const nextPos = start + em.length;
         textarea.focus();
+        try {
+          textarea.setSelectionRange(nextPos, nextPos);
+        } catch {
+          // ignore
+        }
+        autoSizeTextarea();
       });
     });
 
     mainCard.querySelector("#mgm-reply-discard").addEventListener("click", () => {
       textarea.value = "";
+      clearPendingFiles();
+      renderPendingAttachments();
       state.replyOpen = false;
       mainCard.querySelector("#mgm-reply-box").style.display = "none";
       mainCard.querySelector("#mgm-thread-actions").style.display = "flex";
@@ -999,6 +1274,18 @@ window.MGM_RENDERER = (() => {
 
       if (e.target.closest("#mgm-open-orig-btn")) {
         callbacks.onToggleExtension();
+        return;
+      }
+
+      if (e.target.closest("[data-star-thread]")) {
+        e.stopPropagation();
+        const tid = getActiveConvObj().id;
+        if (tid) {
+          if (state.starredIds.has(tid)) state.starredIds.delete(tid);
+          else state.starredIds.add(tid);
+          saveSet("mgm_starred", state.starredIds);
+          renderThreadMessages(true);
+        }
         return;
       }
 
@@ -1095,9 +1382,11 @@ window.MGM_RENDERER = (() => {
       }
     }
 
+    const isThreadStarred = state.starredIds.has(conv.id);
     const sig = JSON.stringify([
       conv.id,
       conv.name,
+      isThreadStarred,
       emptyMode,
       msgs.map((m) => [m.id, m.isMine, m.senderName, m.text, m.quotedText, m.attachments.length, m.timeLabel]),
       state.settings.stealthAvatar,
@@ -1162,7 +1451,7 @@ window.MGM_RENDERER = (() => {
               ? `<div class="mgm-msg-quote">${escapeHtml(item.quotedText)}</div>`
               : "";
             const textHtml = item.text
-              ? `<p class="mgm-msg-paragraph">${escapeHtml(item.text)}</p>`
+              ? `<p class="mgm-msg-paragraph">${linkifyText(item.text)}</p>`
               : "";
             const attHtml = renderAttachments(item.attachments);
             return `${quoteHtml}${textHtml}${attHtml}`;
@@ -1188,7 +1477,7 @@ window.MGM_RENDERER = (() => {
               </div>
               <div class="mgm-msg-head-right">
                 <span class="mgm-msg-time">${escapeHtml(card.timeLabel || "")}</span>
-                <button class="mgm-icon-btn sm" title="Star">${ICONS.starOutline}</button>
+                <button class="mgm-icon-btn sm" data-star-thread="1" title="Star">${isThreadStarred ? ICONS.starFilled : ICONS.starOutline}</button>
                 <button class="mgm-icon-btn sm" data-focus-reply="1" title="${escapeHtml(t("reply"))}">${ICONS.reply}</button>
                 <button class="mgm-icon-btn sm" title="More">${ICONS.moreVert}</button>
               </div>
@@ -1275,6 +1564,7 @@ window.MGM_RENDERER = (() => {
 
     host.innerHTML = `
       <div class="mgm-lightbox" id="mgm-lightbox">
+        <a class="mgm-lightbox-open" href="${escapeHtml(cleanSrc)}" target="_blank" rel="noopener noreferrer" title="Open in new tab">${ICONS.openInNew}</a>
         <button class="mgm-lightbox-close" id="mgm-lightbox-close">${ICONS.close}</button>
         ${mediaHtml}
       </div>

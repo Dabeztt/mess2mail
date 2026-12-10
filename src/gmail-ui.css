@@ -72,7 +72,8 @@
 }
 
 .mgm-send-caret .mgm-gm3-icon,
-.mgm-lightbox-close .mgm-gm3-icon {
+.mgm-lightbox-close .mgm-gm3-icon,
+.mgm-lightbox-open .mgm-gm3-icon {
   filter: invert(1);
 }
 
@@ -1015,6 +1016,16 @@
   white-space: pre-wrap;
 }
 
+.mgm-msg-link {
+  color: #0b57d0;
+  text-decoration: none;
+  word-break: break-all;
+}
+
+.mgm-msg-link:hover {
+  text-decoration: underline;
+}
+
 .mgm-msg-paragraph:last-child {
   margin-bottom: 0;
 }
@@ -1156,6 +1167,98 @@
   line-height: 1.5;
   color: #202124;
   background: transparent;
+}
+
+.mgm-reply-box.drag-over {
+  outline: 2px dashed #0b57d0;
+  outline-offset: -2px;
+  background-color: #f0f4f9;
+}
+
+.mgm-pending-attachments {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 6px 16px 10px;
+}
+
+.mgm-pending-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 240px;
+  padding: 5px 8px;
+  border-radius: 8px;
+  background: #f1f3f4;
+  border: 1px solid #dadce0;
+  font-size: 12px;
+  color: #202124;
+}
+
+.mgm-pending-thumb {
+  width: 34px;
+  height: 34px;
+  border-radius: 4px;
+  object-fit: cover;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.mgm-pending-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 32px;
+  height: 22px;
+  padding: 0 5px;
+  border-radius: 4px;
+  font-size: 10px;
+  font-weight: 700;
+  color: #ffffff;
+  background: #1a73e8;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.mgm-pending-badge.doc {
+  background: #5f6368;
+}
+
+.mgm-pending-meta {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  cursor: pointer;
+}
+
+.mgm-pending-name {
+  font-weight: 500;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.mgm-pending-size {
+  font-size: 11px;
+  color: #5f6368;
+}
+
+.mgm-pending-remove {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 16px;
+  line-height: 1;
+  color: #5f6368;
+  flex-shrink: 0;
+}
+
+.mgm-pending-remove:hover {
+  background: rgba(60, 64, 67, 0.12);
+  color: #202124;
 }
 
 .mgm-emoji-bar {
@@ -1374,6 +1477,26 @@
   display: flex;
   align-items: center;
   justify-content: center;
+}
+
+.mgm-lightbox-open {
+  position: fixed;
+  top: 18px;
+  right: 74px;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.16);
+  color: #ffffff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-decoration: none;
+}
+
+.mgm-lightbox-open:hover,
+.mgm-lightbox-close:hover {
+  background: rgba(255, 255, 255, 0.28) !important;
 }
 
 .mgm-toast {
@@ -1595,8 +1718,33 @@
   color: #e3e3e3;
 }
 
+#mgm-root.mgm-dark .mgm-msg-link {
+  color: #8ab4f8;
+}
+
 #mgm-root.mgm-dark .mgm-emoji-bar {
   border-top-color: #3c4043;
+}
+
+#mgm-root.mgm-dark .mgm-reply-box.drag-over {
+  outline-color: #a8c7fa;
+  background-color: #282a2c;
+}
+
+#mgm-root.mgm-dark .mgm-pending-chip {
+  background: #282a2c;
+  border-color: #444746;
+  color: #e3e3e3;
+}
+
+#mgm-root.mgm-dark .mgm-pending-size,
+#mgm-root.mgm-dark .mgm-pending-remove {
+  color: #9aa0a6;
+}
+
+#mgm-root.mgm-dark .mgm-pending-remove:hover {
+  background: rgba(255, 255, 255, 0.1);
+  color: #e3e3e3;
 }
 
 #mgm-root.mgm-dark .mgm-emoji-pick:hover {
